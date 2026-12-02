@@ -38,6 +38,54 @@ func RunUISecurity(cfg *config.EMOSConfig, out io.Writer, args ...string) error 
 	return err
 }
 
+// ErrNoCheck says a plugin has no health check module.
+var ErrNoCheck = errors.New("the plugin has no health check")
+
+// noCheckStatus is the exit status of the probe when the module is missing.
+const noCheckStatus = 69
+
+// RunPluginCheck runs a plugin's health check, the Python module module, with
+// args in the environment recipes run in, attached to this terminal.
+func RunPluginCheck(cfg *config.EMOSConfig, module string, args []string) error {
+	s, err := newStrategy(cfg, "")
+	if err != nil {
+		return err
+	}
+	if c, ok := s.(*ContainerStrategy); ok {
+		if err := c.ensureRunning(); err != nil {
+			return err
+		}
+	}
+	cmd := s.Command(pluginCheckShell(module, args))
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	err = cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if exit.ExitCode() == noCheckStatus {
+			return ErrNoCheck
+		}
+		// The check has said what failed.
+		return fmt.Errorf("plugin check exited with status %d", exit.ExitCode())
+	}
+	return err
+}
+
+func pluginCheckShell(module string, args []string) string {
+	probe := fmt.Sprintf("python3 -c %s %s",
+		shellQuote(fmt.Sprintf("import importlib.util, sys\n"+
+			"try:\n    found = importlib.util.find_spec(sys.argv[1])\n"+
+			"except ImportError:\n    found = None\n"+
+			"sys.exit(0 if found else %d)", noCheckStatus)),
+		shellQuote(module))
+	run := []string{"exec python3 -m " + shellQuote(module)}
+	for _, a := range args {
+		run = append(run, shellQuote(a))
+	}
+	return probe + " && " + strings.Join(run, " ")
+}
+
 // StartTool starts shell in the environment recipes run in, without the setup a
 // run does, writing its output to out.
 func StartTool(cfg *config.EMOSConfig, shell string, out io.Writer) (*RunHandle, error) {

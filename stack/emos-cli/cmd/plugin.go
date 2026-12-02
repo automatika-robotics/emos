@@ -11,6 +11,7 @@ import (
 	"github.com/automatika-robotics/emos-cli/internal/api"
 	"github.com/automatika-robotics/emos-cli/internal/config"
 	"github.com/automatika-robotics/emos-cli/internal/plugin"
+	"github.com/automatika-robotics/emos-cli/internal/runner"
 	"github.com/automatika-robotics/emos-cli/internal/ui"
 	"github.com/spf13/cobra"
 )
@@ -39,6 +40,14 @@ func init() {
 		Short: "Show an installed plugin's interface (feedbacks, commands, actions, events)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE:  runPluginInspect,
+	})
+	pluginCmd.AddCommand(&cobra.Command{
+		Use:   "check [slug] [-- check arguments]",
+		Short: "Run an installed plugin's health check",
+		Long: "Run an installed plugin's own health check against the hardware, in the\n" +
+			"environment recipes run in. What it checks is up to the plugin. Arguments\n" +
+			"after -- go to the check; 'emos plugin check -- --help' lists them.",
+		RunE: runPluginCheck,
 	})
 	pluginCmd.AddCommand(&cobra.Command{
 		Use:   "remove [slug]",
@@ -147,23 +156,11 @@ func runPluginInstall(cmd *cobra.Command, args []string) error {
 // With no slug it shows the robot (or the first sensor when there is no robot).
 func runPluginInspect(cmd *cobra.Command, args []string) error {
 	cfg := config.LoadConfig()
-	if cfg == nil || len(cfg.Plugins()) == 0 {
-		ui.Warn("No plugin is installed. Use 'emos plugin install <plugin>'.")
+	pi := selectPlugin(cfg, args)
+	if pi == nil {
 		return nil
 	}
-	var pi *config.PluginInfo
-	switch {
-	case len(args) == 1:
-		if pi = cfg.FindPlugin(args[0]); pi == nil {
-			ui.Warn(fmt.Sprintf("Plugin '%s' is not installed.", args[0]))
-			return nil
-		}
-	case cfg.Plugin != nil:
-		pi = cfg.Plugin
-	case len(cfg.SensorPlugins) > 0:
-		pi = &cfg.SensorPlugins[0]
-	}
-	if pi == nil || len(pi.Describe) == 0 {
+	if len(pi.Describe) == 0 {
 		ui.Warn("No cached description found. Try reinstalling the plugin.")
 		return nil
 	}
@@ -174,6 +171,69 @@ func runPluginInspect(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Println(pretty.String())
 	return nil
+}
+
+// selectPlugin returns the installed plugin args names, or with no args the
+// robot (or the first sensor when there is no robot). It says why when there is
+// none.
+func selectPlugin(cfg *config.EMOSConfig, args []string) *config.PluginInfo {
+	if cfg == nil || len(cfg.Plugins()) == 0 {
+		ui.Warn("No plugin is installed. Use 'emos plugin install <plugin>'.")
+		return nil
+	}
+	switch {
+	case len(args) == 1:
+		pi := cfg.FindPlugin(args[0])
+		if pi == nil {
+			ui.Warn(fmt.Sprintf("Plugin '%s' is not installed.", args[0]))
+		}
+		return pi
+	case cfg.Plugin != nil:
+		return cfg.Plugin
+	default:
+		return &cfg.SensorPlugins[0]
+	}
+}
+
+// runPluginCheck runs the health check a plugin ships as the check module of
+// its package, passing it the arguments after --.
+func runPluginCheck(cmd *cobra.Command, args []string) error {
+	slugs, checkArgs := args, []string(nil)
+	if dash := cmd.ArgsLenAtDash(); dash >= 0 {
+		slugs, checkArgs = args[:dash], args[dash:]
+	}
+	if len(slugs) > 1 {
+		return fmt.Errorf("expected at most one plugin, got %d; put the check's arguments after --", len(slugs))
+	}
+	cfg := config.LoadConfig()
+	pi := selectPlugin(cfg, slugs)
+	if pi == nil {
+		return nil
+	}
+	if err := refuseWhilePluginsBusy("a plugin check"); err != nil {
+		return err
+	}
+	module := checkModule(pi.EntryPoint)
+	if module == "" {
+		ui.Warn(fmt.Sprintf("Plugin '%s' has no entry point. Try reinstalling it.", pi.Slug))
+		return nil
+	}
+	err := runner.RunPluginCheck(cfg, module, checkArgs)
+	if errors.Is(err, runner.ErrNoCheck) {
+		ui.Warn(fmt.Sprintf("Plugin '%s' has no health check (no module %s).", pi.Slug, module))
+		return nil
+	}
+	return err
+}
+
+// checkModule is the health check module of the plugin at entryPoint
+func checkModule(entryPoint string) string {
+	module, _, _ := strings.Cut(entryPoint, ":")
+	pkg, _, _ := strings.Cut(module, ".")
+	if pkg == "" {
+		return ""
+	}
+	return pkg + ".check"
 }
 
 // runPluginRemove removes one installed plugin by slug, or all of them when no

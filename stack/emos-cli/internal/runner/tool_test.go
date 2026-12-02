@@ -2,7 +2,9 @@ package runner
 
 import (
 	"bytes"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -77,5 +79,68 @@ func TestStartToolRunsInTheRecipesEnvironmentWithoutARunsSetup(t *testing.T) {
 
 	if _, err := StartTool(&config.EMOSConfig{}, "true", &out); err == nil {
 		t.Error("an EMOS that is not installed has no environment to start a tool in")
+	}
+}
+
+func TestPluginCheckShellRunsTheModuleWithItsArguments(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is needed")
+	}
+	root := t.TempDir()
+	pkg := filepath.Join(root, "robot_pkg")
+	os.MkdirAll(pkg, 0o755)
+	os.WriteFile(filepath.Join(pkg, "__init__.py"), nil, 0o644)
+	os.WriteFile(filepath.Join(pkg, "check.py"),
+		[]byte("import sys; print(sys.argv[1:]); sys.exit(1)\n"), 0o644)
+
+	run := func(module string, args ...string) (string, int) {
+		cmd := exec.Command("bash", "-c", pluginCheckShell(module, args))
+		cmd.Env = append(os.Environ(), "PYTHONPATH="+root)
+		out, _ := cmd.CombinedOutput()
+		return strings.TrimSpace(string(out)), cmd.ProcessState.ExitCode()
+	}
+
+	out, code := run("robot_pkg.check", "--only", "a b")
+	if out != "['--only', 'a b']" || code != 1 {
+		t.Errorf("check printed %q and exited %d, want its arguments and its own status 1", out, code)
+	}
+	for _, missing := range []string{"robot_pkg.nothing", "no_such_pkg.check"} {
+		if out, code := run(missing); code != noCheckStatus {
+			t.Errorf("%s: exited %d (%q), want %d", missing, code, out, noCheckStatus)
+		}
+	}
+}
+
+func TestPluginCheckRunsInTheRecipesEnvironment(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is needed")
+	}
+	withTempDirs(t)
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "pixi"), []byte("#!/bin/sh\nshift 3\nexec \"$@\"\n"), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	packages := t.TempDir()
+	for name, body := range map[string]string{"passes": "pass", "fails": "raise SystemExit(1)"} {
+		pkg := filepath.Join(packages, name)
+		os.MkdirAll(pkg, 0o755)
+		os.WriteFile(filepath.Join(pkg, "__init__.py"), nil, 0o644)
+		os.WriteFile(filepath.Join(pkg, "check.py"), []byte(body+"\n"), 0o644)
+	}
+	project := t.TempDir()
+	os.MkdirAll(filepath.Join(project, "install"), 0o755)
+	os.WriteFile(filepath.Join(project, "pixi.toml"), nil, 0o644)
+	// The overlay is what puts the plugin's package on the path
+	os.WriteFile(filepath.Join(project, "install", "setup.sh"),
+		[]byte("export PYTHONPATH="+packages+"\n"), 0o644)
+	cfg := &config.EMOSConfig{Mode: config.ModePixi, PixiProjectDir: project}
+
+	if err := RunPluginCheck(cfg, "passes.check", nil); err != nil {
+		t.Errorf("a passing check returned %v", err)
+	}
+	if err := RunPluginCheck(cfg, "fails.check", nil); err == nil || !strings.Contains(err.Error(), "status 1") {
+		t.Errorf("a failing check returned %v, want its exit status", err)
+	}
+	if err := RunPluginCheck(cfg, "nocheck.check", nil); !errors.Is(err, ErrNoCheck) {
+		t.Errorf("a plugin without a check returned %v, want ErrNoCheck", err)
 	}
 }

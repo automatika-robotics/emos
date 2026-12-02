@@ -97,8 +97,8 @@ func (s *PixiStrategy) PrepareEnvironment() error {
 	return nil
 }
 
-func (s *PixiStrategy) StartRecipe(recipeName string, out io.Writer) (*RunHandle, error) {
-	return startRecipe(s, recipeName, out)
+func (s *PixiStrategy) StartRecipe(recipeName, cpus string, out io.Writer) (*RunHandle, error) {
+	return startRecipe(s, recipeName, cpus, out)
 }
 
 func (s *PixiStrategy) Cleanup() error {

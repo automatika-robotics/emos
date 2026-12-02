@@ -19,7 +19,7 @@ func TestStartRecipeWritesItsOutputAndExitCode(t *testing.T) {
 		return exec.Command("sh", "-c", "echo out; echo err >&2; exit 3")
 	}}
 	var out bytes.Buffer
-	h, err := startRecipe(s, "demo", &out)
+	h, err := startRecipe(s, "demo", "", &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestRecipeRunsFromItsOwnFolder(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "recipe.py"), []byte("print(open('robot.toml').read())\n"), 0o644)
 
 	var out bytes.Buffer
-	h, err := startRecipe(hostStrategy{dir: recipes}, "demo", &out)
+	h, err := startRecipe(hostStrategy{dir: recipes}, "demo", "", &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +64,31 @@ func TestRecipeRunsFromItsOwnFolder(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "config next to the recipe") {
 		t.Errorf("the recipe could not open a file next to it: %s", out.String())
+	}
+}
+
+func TestRecipeRunsOnItsCores(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is needed to run a recipe")
+	}
+	if _, err := exec.LookPath("taskset"); err != nil {
+		t.Skip("taskset is needed to place a recipe")
+	}
+	recipes := t.TempDir()
+	dir := filepath.Join(recipes, "demo")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "recipe.py"), []byte("import os; print(sorted(os.sched_getaffinity(0)))\n"), 0o644)
+
+	var out bytes.Buffer
+	h, err := startRecipe(hostStrategy{dir: recipes}, "demo", "0", &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := h.Wait(); code != 0 {
+		t.Fatalf("exit code = %d: %s", code, out.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "[0]" {
+		t.Errorf("recipe ran on %s, want [0]", got)
 	}
 }
 

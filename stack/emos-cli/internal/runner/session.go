@@ -73,12 +73,13 @@ func (s *Session) setUp(rmw string, manifest *recipeManifest) error {
 	return nil
 }
 
-// StartRecipe starts the recipe, writing its output to out.
-func (s *Session) StartRecipe(recipeName string, out io.Writer) (*RunHandle, error) {
+// StartRecipe starts the recipe on cpus (a CheckCPUs list; empty for no
+// placement), writing its output to out.
+func (s *Session) StartRecipe(recipeName, cpus string, out io.Writer) (*RunHandle, error) {
 	if err := s.checkpoint("starting recipe"); err != nil {
 		return nil, err
 	}
-	return s.strategy.StartRecipe(recipeName, out)
+	return s.strategy.StartRecipe(recipeName, cpus, out)
 }
 
 // Start runs shell in the run's environment, in its own process group, writing

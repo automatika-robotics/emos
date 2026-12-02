@@ -16,9 +16,9 @@ type RuntimeStrategy interface {
 	Command(shell string) *exec.Cmd
 	// RecipesDir is the recipes directory as a Command sees it.
 	RecipesDir() string
-	// StartRecipe starts the recipe in its own process group, writing its
-	// output to out, and returns a handle to wait on or stop it.
-	StartRecipe(recipeName string, out io.Writer) (*RunHandle, error)
+	// StartRecipe starts the recipe in its own process group, on cpus when
+	// set, writing its output to out, and returns a handle to wait on or stop it.
+	StartRecipe(recipeName, cpus string, out io.Writer) (*RunHandle, error)
 	Cleanup() error
 }
 

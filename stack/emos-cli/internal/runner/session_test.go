@@ -26,7 +26,7 @@ func (f *fakeStrategy) PrepareEnvironment() error {
 }
 func (f *fakeStrategy) Command(string) *exec.Cmd { return f.listen() }
 func (f *fakeStrategy) RecipesDir() string       { return "/recipes" }
-func (f *fakeStrategy) StartRecipe(string, io.Writer) (*RunHandle, error) {
+func (f *fakeStrategy) StartRecipe(string, string, io.Writer) (*RunHandle, error) {
 	f.calls = append(f.calls, "start")
 	return nil, nil
 }
@@ -53,7 +53,7 @@ func TestSessionRunsTheStagesInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.StartRecipe("demo", io.Discard)
+	s.StartRecipe("demo", "", io.Discard)
 	s.Close()
 
 	if want := []string{"preparing environment", "starting recipe"}; !slices.Equal(seen, want) {

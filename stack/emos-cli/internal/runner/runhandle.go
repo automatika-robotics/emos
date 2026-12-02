@@ -188,11 +188,16 @@ func start(s RuntimeStrategy, shell string, out io.Writer) (*RunHandle, error) {
 
 // startRecipe starts a recipe in the strategy's environment, writing its output
 // to out.
-func startRecipe(s RuntimeStrategy, recipeName string, out io.Writer) (*RunHandle, error) {
+func startRecipe(s RuntimeStrategy, recipeName, cpus string, out io.Writer) (*RunHandle, error) {
 	// Run from the recipe's folder, so it finds files next to it by relative path.
 	dir := filepath.Join(s.RecipesDir(), recipeName)
-	h, err := start(s, fmt.Sprintf("cd %s && exec python3 -u %s",
-		shellQuote(dir), shellQuote(filepath.Join(dir, "recipe.py"))), out)
+	// What the recipe starts inherits the cores, unless it places itself.
+	placement := ""
+	if cpus != "" {
+		placement = "taskset -c " + shellQuote(cpus) + " "
+	}
+	h, err := start(s, fmt.Sprintf("cd %s && exec %spython3 -u %s",
+		shellQuote(dir), placement, shellQuote(filepath.Join(dir, "recipe.py"))), out)
 	if err != nil {
 		return nil, fmt.Errorf("start recipe: %w", err)
 	}

@@ -60,8 +60,8 @@ func (s *ContainerStrategy) RecipesDir() string { return recipesRoot }
 
 // StartRecipe runs the recipe through a docker exec on the host, which is
 // what writes its output, so the log lands on the host.
-func (s *ContainerStrategy) StartRecipe(recipeName string, out io.Writer) (*RunHandle, error) {
-	return startRecipe(s, recipeName, out)
+func (s *ContainerStrategy) StartRecipe(recipeName, cpus string, out io.Writer) (*RunHandle, error) {
+	return startRecipe(s, recipeName, cpus, out)
 }
 
 func (s *ContainerStrategy) Cleanup() error {

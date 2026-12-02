@@ -83,9 +83,14 @@ func RMWLabel(rmw string) string {
 }
 
 // RunRecipe runs a recipe in the foreground. An empty rmwImpl sets no RMW
-// implementation, leaving the environment's.
-func RunRecipe(recipeName, rmwImpl string) error {
+// implementation, leaving the environment's. cpuList places the recipe on
+// those cores; empty leaves it where the CLI runs.
+func RunRecipe(recipeName, rmwImpl, cpuList string) error {
 	if err := CheckRMW(rmwImpl); err != nil {
+		return err
+	}
+	cpus, err := CheckCPUs(cpuList)
+	if err != nil {
 		return err
 	}
 
@@ -120,6 +125,9 @@ func RunRecipe(recipeName, rmwImpl string) error {
 	ui.Info("Recipe Name: " + recipeName)
 	ui.Info("Mode: " + string(cfg.Mode))
 	ui.Info("RMW Implementation: " + RMWLabel(rmwImpl))
+	if cpus != "" {
+		ui.Info("CPU cores: " + cpus)
+	}
 
 	// From here a Ctrl+C stops the run, and what it started is cleaned up.
 	signals := make(chan os.Signal, 2)
@@ -138,7 +146,7 @@ func RunRecipe(recipeName, rmwImpl string) error {
 	ui.Success("BEGIN RECIPE OUTPUT")
 	fmt.Println()
 
-	handle, err := session.StartRecipe(recipeName, io.MultiWriter(os.Stdout, log))
+	handle, err := session.StartRecipe(recipeName, cpus, io.MultiWriter(os.Stdout, log))
 	if err != nil {
 		return err
 	}

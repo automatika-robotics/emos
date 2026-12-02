@@ -142,7 +142,7 @@ func (s *Server) runRecipeAsync(run *Run, recipeDir string, body startRunBody) {
 		fail(err)
 		return
 	}
-	handle, err := session.StartRecipe(run.Recipe, logf)
+	handle, err := session.StartRecipe(run.Recipe, "", logf)
 	if err != nil {
 		session.Close()
 		fail(err)

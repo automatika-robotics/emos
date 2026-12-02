@@ -65,8 +65,8 @@ func (s *NativeStrategy) PrepareEnvironment() error {
 	return nil
 }
 
-func (s *NativeStrategy) StartRecipe(recipeName string, out io.Writer) (*RunHandle, error) {
-	return startRecipe(s, recipeName, out)
+func (s *NativeStrategy) StartRecipe(recipeName, cpus string, out io.Writer) (*RunHandle, error) {
+	return startRecipe(s, recipeName, cpus, out)
 }
 
 func (s *NativeStrategy) Cleanup() error {

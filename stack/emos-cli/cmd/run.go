@@ -9,7 +9,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var rmwFlag string
+var (
+	rmwFlag  string
+	cpusFlag string
+)
 
 var runCmd = &cobra.Command{
 	Use:               "run <recipe_name>",
@@ -21,7 +24,7 @@ var runCmd = &cobra.Command{
 		if err := refuseWhilePluginsBusy("a recipe"); err != nil {
 			return err
 		}
-		return runner.RunRecipe(args[0], rmwFlag)
+		return runner.RunRecipe(args[0], rmwFlag, cpusFlag)
 	},
 }
 
@@ -40,4 +43,7 @@ func init() {
 	runCmd.Flags().StringVar(&rmwFlag, "rmw", "",
 		"RMW implementation ("+runner.RMWChoices+"); "+
 			"unset keeps the environment's, or ROS's default")
+	runCmd.Flags().StringVar(&cpusFlag, "cpus", "",
+		"CPU cores to run the recipe on, such as 4, 4,5 or 0-3; what the "+
+			"recipe starts inherits them unless it places itself")
 }

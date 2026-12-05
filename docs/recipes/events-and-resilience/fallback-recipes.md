@@ -25,12 +25,12 @@ The simplest way to add resilience is `fallback_to_local()`. This one-liner tell
 Built-in local models are available for **LLM**, **VLM**, **SpeechToText**, and **TextToSpeech** components. Default models are lightweight and designed for on-device inference:
 
 - **LLM** — Qwen3 0.6B (via `llama-cpp-python`)
-- **VLM** — Moondream2 (via `llama-cpp-python`)
-- **STT** — Whisper tiny (via `sherpa-onnx`)
-- **TTS** — Kokoro (via `sherpa-onnx`)
+- **VLM** — Qwen3-VL 2B Instruct (via `llama-cpp-python`)
+- **STT** — NVIDIA Parakeet TDT 0.6B v2 (via `sherpa-onnx`)
+- **TTS** — Kokoro on a GPU, Pocket TTS on the CPU (via `sherpa-onnx`)
 
 ```{note}
-Install the required dependency for your component: `pip install llama-cpp-python` for LLM/VLM, or `pip install sherpa-onnx` for STT/TTS. These are pre-installed in EMOS Docker containers.
+The container and pixi installs of EMOS already include the dependencies of these models. On a native install, add the one for your component: `pip install llama-cpp-python` for LLM/VLM, or `pip install sherpa-onnx` for STT/TTS.
 ```
 
 ```python

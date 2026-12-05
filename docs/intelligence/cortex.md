@@ -33,7 +33,7 @@ Every task runs through the same loop: plan, then execute with a check before ea
 
 The planner works with two sets of tools. The planning tools are for finding things out and change nothing on the robot: `inspect_component`, any component action marked for the planning phase, `list_events` when events are enabled, and the four function-writing tools when the planner is allowed to write its own. The execution tools are the ones that make something happen: component actions, goals to action servers, service requests, routines, plugin actions, custom actions, and Cortex's own `update_parameter` and `wait`.
 
-On each round the model does one of three things. It can call planning tools to find out what it needs, in which case the results are appended to the conversation and planning continues. It can call execution tools, which commits the plan as an ordered list of steps and ends the planning phase. Or it can answer in text alone, which is published on `output` and ends the task. The planner gets up to `max_planning_steps` rounds of research before it has to commit, and a plan longer than `max_execution_steps` is cut at that length.
+On each round the model does one of three things. It can call planning tools to find out what it needs, in which case the results are appended to the conversation and planning continues. It can call execution tools, which commits the plan as an ordered list of steps and ends the planning phase. Or it can answer in text alone, which is published on `output` and ends the task: its answer to a task that needs no steps, or, once the steps of a task have run, one short sentence on how the task went. The planner gets up to `max_planning_steps` rounds of research before it has to commit, and a plan longer than `max_execution_steps` is cut at that length.
 
 All the rounds of a task, including any replanning, happen in one conversation with the model. Like any other model component, Cortex keeps the conversation within the model's context window. By default every task starts with a new conversation. If `session_history` is set, the planner also remembers that many earlier tasks. For each one it keeps the task, the calls it made, what they returned and how the task ended, so a follow-up like "now set the LED to the opposite colour" can be understood. A task that consists of just the reset phrase, "chat reset" by default, clears this memory.
 
@@ -48,6 +48,7 @@ The steps run in order. Before each one, Cortex makes a short confirmation call 
 | `skip_step`          | Leave this step out and go on.                                                                                                                                                                       |
 | `abort_plan`         | Stop the plan, and the task ends as aborted.                                                                                                                                                         |
 | `continue_executing` | Hold the step while an action started earlier is still running.                                                                                                                                      |
+| `finish_plan`        | Offered only after the last step, while an action started earlier is still running. End the task as done, and the actions still running are cancelled.                                               |
 
 If the confirmation call fails, or the model answers without calling a tool, the step is not run. It is recorded as failed, with the consequences described below.
 
@@ -69,7 +70,7 @@ Cortex does not search the recipe itself. The launcher builds a registry of ever
 
 | Source                                            | Tool                                                                                                                                                                                                            |
 | :------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A component action or fallback with a description | `<component>-<method>`, for example `vision-take_picture` or `tts-say`. The description is what the planner reads, so a method without one is not offered.                                                      |
+| A component action with a description             | `<component>-<method>`, for example `vision-take_picture` or `tts-say`. The description is what the planner reads, so a method without one is not offered.                                                      |
 | A component's action server                       | `send_goal_to_<component>_<server>`, with the goal's fields as parameters and a `wait_to_finish` flag, true by default. Both the main server of a component run as an action server and any it reports besides. |
 | A component's service                             | `send_request_to_<component>_<service>`, the same way.                                                                                                                                                          |
 | A plugin's actions                                | `<plugin id>-<action>`, for example `lite3-stand_up`, with the plugin's own description.                                                                                                                        |
@@ -77,7 +78,7 @@ Cortex does not search the recipe itself. The launcher builds a registry of ever
 | Cortex itself                                     | `inspect_component` for planning, and `update_parameter` and `wait` for execution.                                                                                                                              |
 | A function the planner wrote                      | `scratch-<name>`, with the parameters of its signature, once `enable_scratch_functions` is on. See [Functions the planner writes](#functions-the-planner-writes).                                               |
 
-Lifecycle methods such as `start`, `stop` and `restart` are left out, since the Monitor manages those, and so are Cortex's own actions.
+Lifecycle methods such as `start`, `stop` and `restart` are left out, since the Monitor manages those, and so are a component's fallbacks, which are meant for recovery, and Cortex's own actions.
 
 Which phase a component action belongs to is set in its decorator. The default is execution; `phase=ActionPhase.PLANNING` makes it a research tool, and `ActionPhase.BOTH` offers it in both phases, which suits a quick read the planner may want both while researching and as a step, such as the `body_status` action of `Memory`:
 
@@ -176,28 +177,30 @@ cortex = Cortex(
 )
 ```
 
-| Argument       | Purpose                                                                                                                                                                  |
-| :------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `actions`      | Custom actions to offer as execution tools.                                                                                                                              |
-| `routines`     | Routines to host and offer as skills.                                                                                                                                    |
-| `output`       | The topic Cortex publishes to when a goal can be answered in text alone. Wire it into TextToSpeech to give the robot a voice, or into the web interface to show replies. |
-| `model_client` | The client of the model used for planning and confirmation. Optional with `enable_local_model=True`.                                                                     |
-| `db_client`    | A vector database client. When set, Cortex queries it before each planning call and puts the result in front of the planner.                                             |
-| `config`       | A `CortexConfig`, which extends `LLMConfig`.                                                                                                                             |
+| Argument       | Purpose                                                                                                                                                                                                                                             |
+| :------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `actions`      | Custom actions to offer as execution tools.                                                                                                                                                                                                         |
+| `routines`     | Routines to host and offer as skills.                                                                                                                                                                                                               |
+| `output`       | The topic Cortex publishes the planner's text to: its answer to a task that needs no steps, and its closing sentence on how a task with steps went. Wire it into TextToSpeech to give the robot a voice, or into the web interface to show replies. |
+| `model_client` | The client of the model used for planning and confirmation. Optional with `enable_local_model=True`.                                                                                                                                                |
+| `db_client`    | A vector database client. When set, Cortex queries it before each planning call and puts the result in front of the planner.                                                                                                                        |
+| `config`       | A `CortexConfig`, which extends `LLMConfig`.                                                                                                                                                                                                        |
 
-| `CortexConfig` field       | Default | Effect                                                               |
-| :------------------------- | :------ | :------------------------------------------------------------------- |
-| `max_planning_steps`       | 10      | Rounds of research before the planner must commit.                   |
-| `max_execution_steps`      | 10      | The longest plan that is run.                                        |
-| `session_history`          | 0       | How many earlier tasks the planner remembers.                        |
-| `confirmation_temperature` | 0.3     | Sampling temperature of the confirmation call.                       |
-| `confirmation_max_tokens`  | 500     | Length budget of the confirmation call.                              |
-| `monitoring_interval`      | 2.0 s   | How often running goals and routines are reported to the planner.    |
-| `compile_routines`         | true    | Run consecutive compilable steps as one routine.                     |
-| `step_timeout`             | 60 s    | Time allowed for a component or plugin action inside a compiled run. |
-| `enable_events`            | false   | Offer the standing-instruction tools.                                |
-| `enable_scratch_functions` | false   | Let the planner write its own actions and event conditions.          |
-| `scratch_notes`            | empty   | What the planner is told about the environment its functions run in. |
+| `CortexConfig` field                | Default | Effect                                                                                                                               |
+| :---------------------------------- | :------ | :----------------------------------------------------------------------------------------------------------------------------------- |
+| `max_planning_steps`                | 10      | Rounds of research before the planner must commit.                                                                                   |
+| `max_execution_steps`               | 10      | The longest plan that is run.                                                                                                        |
+| `session_history`                   | 0       | How many earlier tasks the planner remembers.                                                                                        |
+| `confirmation_temperature`          | 0.3     | Sampling temperature of the confirmation call.                                                                                       |
+| `confirmation_max_tokens`           | 500     | Length budget of the confirmation call.                                                                                              |
+| `monitoring_interval`               | 2.0 s   | How often running goals and routines are reported to the planner.                                                                    |
+| `compile_routines`                  | true    | Run consecutive compilable steps as one routine.                                                                                     |
+| `step_timeout`                      | 60 s    | Time allowed for a component or plugin action inside a compiled run.                                                                 |
+| `enable_events`                     | false   | Offer the standing-instruction tools.                                                                                                |
+| `enable_scratch_functions`          | false   | Let the planner write its own actions and event conditions.                                                                          |
+| `scratch_notes`                     | empty   | What the planner is told about the environment its functions run in.                                                                 |
+| `instructions`                      | empty   | Instructions to the planner in plain words, added to its prompt.                                                                     |
+| `skip_output_after_speaking_action` | false   | Leave out the closing sentence of a task whose last step was a `say` action, so that a speaker wired to `output` says nothing twice. |
 
 The fields of `LLMConfig` apply too, among them `enable_local_model`, `enable_rag`, `collection_name`, `n_results`, `temperature` and `max_new_tokens`, whose default for Cortex is 1000. Two of them cannot be changed: `chat_history` is always on, because planning is a conversation, and `stream` is always off. `history_budget` works as in any other model component. With Ollama or a local model it is worked out from the model's context window.
 

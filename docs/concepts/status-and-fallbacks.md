@@ -159,7 +159,7 @@ class SerialDriver(BaseComponent):
         return False, "handshake failed"
 ```
 
-The decorator checks the annotation at import, so a fallback that is declared to return anything but the pair fails before the recipe starts. Like `@component_action`, it takes a `description` that Cortex reads when the method is offered as a tool.
+The decorator checks the annotation at import, so a fallback that is declared to return anything but the pair fails before the recipe starts. Like `@component_action`, it takes a `description`. A fallback is meant for recovery, so Cortex does not offer it to its planner as a tool.
 
 ---
 

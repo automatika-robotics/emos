@@ -30,7 +30,6 @@ Each returns `(success, message)`, and the message is what a caller sees. These 
 | What gets discovered | What Cortex does with it |
 |---|---|
 | `@component_action` methods | Auto-registers as an LLM tool, namespaced as `{component}-{method}`. Each carries its OpenAI-format description so the planner knows what it does. |
-| `@component_fallback` methods | Same as above -- exposed as callable recovery tools the planner can fall back to. |
 | Additional ROS services (`get_ros_entrypoints()`) | Registered as `send_request_to_{component}_{service}`, with the request schema auto-translated to JSON properties so the LLM can fill the fields. |
 | Additional ROS action servers | Registered as `send_goal_to_{component}_{server}` with the same schema translation, plus a `wait_to_finish` flag that decides whether the step waits for the goal or lets it run while the plan continues. |
 | The component's main action server | Registered the same way -- so a Planner running as `ActionServer` becomes a callable navigation tool. |
@@ -209,7 +208,7 @@ Open the Web UI at `https://localhost:5001`, accept the self-signed certificate 
 | *"take a picture, describe it, then track whatever's in front of you"* | Three steps, sequenced. The third step's argument is bound from the second step's output -- Cortex resolves `<output from step 2>` placeholders at runtime. |
 | *"toggle the LED"* | One step: the custom `toggle_led` action you registered. |
 | *"undo that"*, right after the LED | One step. The planner sees in its session history that `toggle_led` was just called, and calls it again. |
-| *"are you ok?"* | No actions needed. The planner returns text only; the reply lands on the `cortex_output` topic. (If you want it spoken, your prompt can nudge the planner to always end with a `tts-say` call.) |
+| *"are you ok?"* | No actions needed. The planner returns text only; the reply lands on the `cortex_output` topic. (If you want it spoken, `instructions` in `CortexConfig` can tell the planner to always end with a `tts-say` call.) |
 
 Or send a goal from another terminal directly to Cortex's action server:
 

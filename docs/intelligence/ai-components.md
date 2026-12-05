@@ -29,10 +29,10 @@ Most of them wrap a model, and where the model runs is a separate choice: a clou
   - Motion planning and execution for an arm through a running MoveIt 2 `move_group`, as an action server with pose, joint, named, Cartesian, pick and place goals, and gripper control. Objects that Vision detects in 3D are placed in the planning scene as obstacles. Every one of its actions is a tool for Cortex.
 
 * - **SpeechToText**
-  - Turns spoken audio into text. It runs its own voice activity detection and a wakeword spotter with a phrase you choose, on audio captured on the robot, and transcribes with a model server or a local model.
+  - Turns spoken audio into text. It runs its own voice activity detection and a wakeword spotter with a phrase you choose, on audio captured on the robot or streamed from the browser, and transcribes with a model server or a local model. In a conversation it sends what it has heard at each pause, so that the reply can be prepared before the person is done, and tells the other components when the person speaks over the robot. It can also recognise who is speaking, with `enroll_speaker` and `forget_speaker` actions to add and remove a voice while running.
 
 * - **TextToSpeech**
-  - Turns text into speech, played on the robot's speakers or published as audio, from a model server or one of several local model families. Its `say` and `stop_playback` actions are made for events: announce a warning, stop talking when someone speaks.
+  - Turns text into speech, played on the robot's speakers or published as audio, whole or as a stream for the browser, from a model server or one of several local model families. In a conversation it holds when the person starts to speak and stops when they speak over it. Its `say` and `stop_playback` actions are made for events: announce a warning, stop talking when someone speaks.
 
 * - **Memory**
   - A graph-backed spatio-temporal memory of what the robot has seen and felt, built on [eMEM](https://github.com/automatika-robotics/emem): detections, scene descriptions and internal state, each at a place and a time, with retrieval tools for the recipe and for Cortex. See [Memory](memory.md).
@@ -41,7 +41,7 @@ Most of them wrap a model, and where the model runs is a separate choice: a clou
   - The agent. It discovers every action, action server, service, routine and plugin action in the recipe, plans a sequence of calls for a natural-language goal, and runs it while watching the outputs. When allowed, it writes the action or condition a task needs and the recipe lacks. See [Cortex](cortex.md).
 
 * - **SemanticRouter**
-  - Sends an input to one of several destinations by what it says, using an LLM, a decision model or a vector database of examples to decide, so one microphone or one text input can drive several pipelines.
+  - Sends an input to one of several destinations by what it says, using an LLM, a decision model or a vector database of examples to decide, so one microphone or one text input can drive several pipelines. A route is described in words or by examples. In a conversation it also routes what was said so far at a pause, so that the destination can prepare its reply.
 
 * - **DecisionComponent**
   - Asks a decision model typed questions about what the robot hears or sees, or about what another component reports: a yes/no, a choice among options or a score on ordered levels, each answered in one forward pass with a probability per option and no generated text. Every question's answers come out on a topic of their own, so an event can threshold them. The component's `ask` action lets Cortex or an LLM put a question on demand. See [Decision Models](../recipes/foundation/decision-models.md).

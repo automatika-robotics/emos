@@ -546,7 +546,7 @@ The trigger decides when the questions are asked. A topic trigger asks once per 
 
 ## Where else decision models appear
 
-The [SemanticRouter](semantic-routing.md#option-2-decision-mode) can route with a decision model as well. In its decision mode the routes become the options of a single choice question, and `minimum_confidence` is the threshold.
+The [SemanticRouter](semantic-routing.md#option-1-decision-mode) can route with a decision model as well. In its decision mode the routes become the options of a single choice question, and `minimum_confidence` is the threshold.
 
 ```{seealso}
 - [Models](../../intelligence/models.md#decision-models) for the models that can be served, and [Clients](../../intelligence/clients.md) for the client that reaches them.

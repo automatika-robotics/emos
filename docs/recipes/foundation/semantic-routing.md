@@ -4,13 +4,13 @@ The SemanticRouter component in EMOS allows you to route text queries to specifi
 
 The router has three ways of deciding where a query goes:
 
-1. **LLM Mode (Agentic):** An LLM reads the intent of the query and picks the route. It handles nuance, context and negation (*"Don't go to the kitchen"* is not a request to go there), at the cost of a generation per query.
+1. **Decision Mode:** A decision model reads the intent of the query and picks the route in one forward pass, with a confidence for its choice instead of generated text. It handles nuance, context and negation (*"Don't go to the kitchen"* is not a request to go there), it is fast, and the confidence can be used as a threshold.
 
-2. **Decision Mode:** A decision model reads the intent the same way, but answers in one forward pass with a confidence for its choice instead of generating text. It is fast, and the confidence can be used as a threshold.
+2. **LLM Mode (Agentic):** An LLM reads the intent the same way and picks the route by calling a tool, at the cost of a generation per query.
 
 3. **Vector Mode:** A vector DB measures the similarity between the query's embedding and the samples of each route. No model is in the loop, so it is the lightest of the three, and it matches on similarity alone.
 
-The mode follows from what the router is given: a `model_client` with an LLM, a `model_client` with a decision model, or a `db_client`.
+The mode follows from what the router is given: a `model_client` with a decision model, a `model_client` with an LLM, or a `db_client`.
 
 In this recipe, we will route queries between two components: a General Purpose LLM (for chatting) and a Go-to-X Component (for navigation commands) that we built in the previous [recipe](goto-navigation.md). The Go-to-X component resolves a place name by calling the `Memory` component's `locate` tool, so we set up `Vision` and `Memory` here too. Lets start by setting up our components.
 
@@ -141,7 +141,7 @@ The Go-to-X LLM calls `Memory` **in-process**, so the router, the LLMs, and Memo
 
 ## Creating the SemanticRouter
 
-The SemanticRouter takes an input _String_ topic and sends whatever is published on that topic to a _Route_. A _Route_ is a thin wrapper around _Topic_ and takes in the name of a topic to publish on and example queries, that would match a potential query that should be published to a particular topic. For example, if we ask our robot a general question, like "Whats the capital of France?", we do not want that question to be routed to a Go-to-X component, but to a generic LLM. Thus in its route, we would provide examples of general questions. The samples serve every mode: an LLM or a decision model reads them as the description of the route, and vector mode embeds them. Lets start by creating our routes for the input topics of the two components above.
+The SemanticRouter takes an input _String_ or _StreamingString_ topic and sends whatever is published on that topic to a _Route_. A _Route_ is a thin wrapper around _Topic_ and takes in the name of a topic to publish on and example queries, that would match a potential query that should be published to a particular topic. For example, if we ask our robot a general question, like "Whats the capital of France?", we do not want that question to be routed to a Go-to-X component, but to a generic LLM. Thus in its route, we would provide examples of general questions. The samples serve every mode: a decision model or an LLM reads them as the description of the route, and vector mode embeds them. For a decision model or an LLM, a route can also say what it is for in a sentence, with `description`, which is then read in place of the samples. Lets start by creating our routes for the input topics of the two components above.
 
 ```python
 from agents.ros import Route
@@ -164,36 +164,13 @@ llm_route = Route(routes_to=llm_in,
 The `routes_to` parameter of a `Route` can be a `Topic` or an `Action`. `Actions` can be system level functions (e.g. to restart a component), functions exposed by components (e.g. to start the VLA component for manipulation, or the 'say' method in TextToSpeech component) or arbitrary functions written in the recipe. `Actions` are a powerful concept in EMOS, because their arguments can come from any topic in the system. To learn more, check out [Events & Actions](../../concepts/events-and-actions.md).
 ```
 
-## Option 1: LLM Mode (Agentic)
+## Option 1: Decision Mode
 
-Give the router a `model_client` with an LLM and each route becomes a tool the model can call, described by the route's samples. The model reads the query and calls the route that fits, or none, in which case the input goes to `default_route`.
-
-```{note}
-We can use the same LLM (`model_client`) as we are using for our other Q&A components.
-```
-
-```python
-from agents.components import SemanticRouter
-
-router = SemanticRouter(
-    inputs=[query_topic],
-    routes=[llm_route, goto_route],
-    default_route=llm_route,  # Used when the model picks no route
-    model_client=qwen_client,  # A model client with an LLM enables LLM Mode
-    component_name="router",
-)
-```
-
-The router does not keep a conversation. Each query is routed on its own, and the router ignores `chat_history` in its config. The generic LLM behind `llm_route` does keep one, which is why the recipe sets `chat_history=True` on it. A follow-up question that is routed there still makes sense to the model.
-
-The LLM mode also runs on the built-in local model: pass `config=LLMConfig(enable_local_model=True)` and leave `model_client` out, and the router deploys the local model when it configures.
-
-## Option 2: Decision Mode
-
-A decision model answers typed questions about a text in one forward pass, with a probability for every option, and generates no text. The router turns its routes into one such question, each route described by its samples, and the answer names a route and comes with a confidence. The route is used when the confidence is above `minimum_confidence` set in the config. Otherwise the input goes to `default_route`. Decision models are served by Ollama or by llama.cpp's `llama-server`, and reached through the `OllamaClient` with an `OllamaModel` or the `GenericHTTPClient` with a `GenericDecisionModel`; [Decision Models](decision-models.md) covers what these models are and how to serve one.
+A decision model answers typed questions about a text in one forward pass, with a probability for every option, and generates no text. The router turns its routes into one such question, each route described by its `description` or else by its samples, and the answer names a route and comes with a confidence. The route is used when the confidence is above `minimum_confidence` set in the config. Otherwise the input goes to `default_route`. Decision models are served by Ollama or by llama.cpp's `llama-server`, and reached through the `OllamaClient` with an `OllamaModel` or the `GenericHTTPClient` with a `GenericDecisionModel`; [Decision Models](decision-models.md) covers what these models are and how to serve one.
 
 ```python
 from agents.clients import GenericHTTPClient
+from agents.components import SemanticRouter
 from agents.config import SemanticRouterConfig
 from agents.models import GenericDecisionModel
 
@@ -209,6 +186,34 @@ router = SemanticRouter(
     component_name="router",
 )
 ```
+
+Only in this mode, a route can also be decided by a yes/no question of its own, such as *"Is the person telling the robot to stop?"*, given as its `question`. The question is asked along with the choice among the other routes, and on a yes the input goes to this route alone.
+
+```{seealso}
+The [API reference](../../apidocs/agents/agents.ros) lists the options of a `Route`.
+```
+
+## Option 2: LLM Mode (Agentic)
+
+Give the router a `model_client` with an LLM and each route becomes a tool the model can call, described by the route's `description` or else by its samples. The model reads the query and calls the route that fits, or none, in which case the input goes to `default_route`.
+
+```{note}
+We can use the same LLM (`model_client`) as we are using for our other Q&A components.
+```
+
+```python
+router = SemanticRouter(
+    inputs=[query_topic],
+    routes=[llm_route, goto_route],
+    default_route=llm_route,  # Used when the model picks no route
+    model_client=qwen_client,  # A model client with an LLM enables LLM Mode
+    component_name="router",
+)
+```
+
+The router does not keep a conversation. Each query is routed on its own, and the router ignores `chat_history` in its config. The generic LLM behind `llm_route` does keep one, which is why the recipe sets `chat_history=True` on it. A follow-up question that is routed there still makes sense to the model.
+
+The LLM mode also runs on the built-in local model: pass `config=LLMConfig(enable_local_model=True)` and leave `model_client` out, and the router deploys the local model when it configures.
 
 ## Option 3: Vector Mode (Similarity)
 
@@ -232,6 +237,10 @@ router = SemanticRouter(
 )
 ```
 
+```{note}
+The input of the router can be the transcript of the SpeechToText component. In a conversation in real time, the router in Decision or Vector mode also routes what was said so far at each pause, to _StreamingString_ topics, so that the component behind the route can prepare its reply as in the [Conversational Agent](conversational-agent.md) recipe. `interim_routing=False` in the config turns this off.
+```
+
 And that is it. Whenever something is published on the input topic **question**, it will be routed, either to a Go-to-X component or an LLM component. We can now expose this topic to our command interface. The complete code for setting up the router is given below:
 
 ```{code-block} python
@@ -242,9 +251,9 @@ from typing import Optional
 import numpy as np
 
 from agents.components import LLM, Memory, SemanticRouter, Vision
-from agents.models import OllamaModel, VisionModel
+from agents.models import GenericDecisionModel, OllamaModel, VisionModel
 from agents.config import LLMConfig, MemoryConfig, SemanticRouterConfig, VisionConfig
-from agents.clients import OllamaClient, RoboMLRESPClient
+from agents.clients import GenericHTTPClient, OllamaClient, RoboMLRESPClient
 from agents.ros import Launcher, Topic, Route, MemLayer
 
 # Reuse one (tool-capable) model for the generic LLM and the Go-to-X LLM
@@ -372,29 +381,27 @@ llm_route = Route(
     ],
 )
 
-# --- MODE 1: LLM ROUTING (Active) ---
+# --- MODE 1: DECISION ROUTING (Active) ---
+# The model is served by llama.cpp, e.g.: llama-server -m lev-Q8_0.gguf --alias lev --port 8090
+decision_client = GenericHTTPClient(GenericDecisionModel(name="lev", checkpoint="lev"), port=8090)
+
 router = SemanticRouter(
     inputs=[query_topic],
     routes=[llm_route, goto_route],
-    default_route=llm_route,  # Used when the model picks no route
-    model_client=qwen_client,  # LLM mode requires a model client with an LLM
+    default_route=llm_route,  # Used when the confidence of the choice is below minimum_confidence
+    config=SemanticRouterConfig(router_name="go-to-router", minimum_confidence=0.3),
+    model_client=decision_client,  # Decision mode requires a model client with a decision model
     component_name="router",
 )
 
-# --- MODE 2: DECISION ROUTING (Commented Out) ---
-# To route with a decision model, comment out the block above and uncomment this.
-# The model is served by llama.cpp, e.g.: llama-server -m lev-Q8_0.gguf --alias lev --port 8090
+# --- MODE 2: LLM ROUTING (Commented Out) ---
+# To route with an LLM, comment out the block above and uncomment this:
 #
-# from agents.clients import GenericHTTPClient
-# from agents.models import GenericDecisionModel
-#
-# decision_client = GenericHTTPClient(GenericDecisionModel(name="lev", checkpoint="lev"), port=8090)
 # router = SemanticRouter(
 #     inputs=[query_topic],
 #     routes=[llm_route, goto_route],
-#     default_route=llm_route,  # Used when the confidence of the choice is below minimum_confidence
-#     config=SemanticRouterConfig(router_name="go-to-router", minimum_confidence=0.3),
-#     model_client=decision_client,  # Decision mode requires a model client with a decision model
+#     default_route=llm_route,  # Used when the model picks no route
+#     model_client=qwen_client,  # LLM mode requires a model client with an LLM
 #     component_name="router",
 # )
 

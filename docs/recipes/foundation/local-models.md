@@ -14,12 +14,10 @@ Models are auto-downloaded from HuggingFace on first use. Subsequent runs load f
 
 ## Dependencies
 
-Local models require one additional pip package depending on the component type:
+The container and pixi installs of EMOS already include what local models need. On a native install, add one pip package depending on the component type:
 
 - **LLM / VLM**: `pip install llama-cpp-python`
-- **STT / TTS**: `pip install sherpa-onnx`, plus `sentencepiece` for the wakeword spotter
-
-The container and pixi installs of EMOS include them.
+- **STT / TTS**: `pip install sherpa-onnx`
 
 ## Local LLM
 
@@ -91,10 +89,6 @@ launcher.bringup()
 
 The default model is **Qwen3-VL 2B Instruct** in GGUF format. Gemma, Moondream, MiniCPM and LLaVA checkpoints load the same way, recognised from their names, and `local_model_options` passes options through to llama.cpp, such as `filename` to pick one file out of a repository.
 
-```{warning}
-Streaming output (`stream=True`) is not supported with local VLM models. The component will return the complete response once inference finishes.
-```
-
 ## Local Speech-to-Text
 
 Convert spoken audio to text with an on-device model:
@@ -125,11 +119,7 @@ launcher.add_pkg(components=[stt])
 launcher.bringup()
 ```
 
-The default model is **NVIDIA Parakeet TDT 0.6B**, quantised to int8, via sherpa-onnx. Whisper, Moonshine, SenseVoice, Paraformer and other families load the same way. For other languages or larger models, see the [sherpa-onnx pretrained models](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/index.html) and set `local_model_path` accordingly.
-
-```{warning}
-Streaming output (`stream=True`) is not supported with local STT models. Use a WebSocket client (e.g. RoboMLWSClient) if you need streaming transcription.
-```
+The default model is **NVIDIA Parakeet TDT 0.6B v2** via sherpa-onnx, in full precision on a GPU and quantised to int8 on the CPU. Whisper, Moonshine, SenseVoice, Paraformer and other families load the same way. For other languages or larger models, see the [sherpa-onnx pretrained models](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/index.html) and set `local_model_path` accordingly.
 
 ## Local Text-to-Speech
 
@@ -160,7 +150,7 @@ launcher.add_pkg(components=[tts])
 launcher.bringup()
 ```
 
-The default model is **Pocket TTS** via sherpa-onnx, and it streams its audio as it is produced. Kokoro, Matcha, VITS, Supertonic, ZipVoice and Kitten load the same way; `speaker_id` picks a voice for models that have several, and `local_model_options` tunes speed and style per family.
+The default model is **Kokoro** on a GPU and **Pocket TTS** on the CPU, both via sherpa-onnx, and the audio is streamed as it is produced. Matcha, VITS, Supertonic, ZipVoice and Kitten load the same way; `speaker_id` picks a voice for models that have several, and `local_model_options` tunes speed and style per family. Phonon models run through the `ptts` package instead, as in the [Conversational Agent](conversational-agent.md) recipe.
 
 ## Complete Example: Local Conversational Agent
 
@@ -204,7 +194,7 @@ vlm = VLM(
     component_name="vision_brain",
 )
 
-# --- Text-to-Speech (Pocket TTS via sherpa-onnx) ---
+# --- Text-to-Speech (Kokoro or Pocket TTS via sherpa-onnx) ---
 tts_config = TextToSpeechConfig(
     enable_local_model=True,
     play_on_device=True,
@@ -224,12 +214,12 @@ launcher.add_pkg(components=[speech_to_text, vlm, text_to_speech])
 launcher.bringup()
 ```
 
-This recipe creates the same pipeline as the [Conversational Agent](conversational-agent.md) tutorial, but runs fully offline. The trade-off is that on-device models are smaller and less capable than hosted alternatives — they work well for simple interactions but may struggle with complex reasoning.
+This recipe creates the same pipeline as the [Conversational Agent](conversational-agent.md) tutorial, but with the VLM on the robot as well, so it runs fully offline. The trade-off is that on-device models are smaller and less capable than hosted alternatives — they work well for simple interactions but may struggle with complex reasoning.
 
 ```{seealso}
 - [Built-in Local Models](../../intelligence/models.md#built-in-local-models) for the full table of default models and configuration options.
 - [Fallback Recipes](../events-and-resilience/fallback-recipes.md) for using local models as automatic fallbacks when a remote server fails.
-- [Conversational Agent](conversational-agent.md) for the server-based version using Ollama and RoboML.
+- [Conversational Agent](conversational-agent.md) for a conversation in real time, with the VLM served by Ollama.
 ```
 
 ---

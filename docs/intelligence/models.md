@@ -26,7 +26,7 @@ Clients in EmbodiedAgents take as input a **model** or **vector database (DB)** 
   - A generic wrapper for decision models served via the `/v1/systemone` API. A decision model answers typed questions about a state, a yes/no, a choice or a score, in one forward pass with a probability for every option, and generates no text. The checkpoint is the model id the server lists. This wrapper must be used with the **GenericHTTPClient**. See [Decision Models](#decision-models) below.
 
 * - **OllamaModel**
-  - A LLM/VLM model loaded from an Ollama checkpoint. Supports configurable generation and deployment options available in Ollama API. For a thinking model, `think=False` makes it answer at once instead of spending its token budget on thinking first, which suits a planner or a tool-calling component. Note that Ollama runs a model with a smaller context window than the model supports, unless it is told otherwise, and it cuts a prompt that does not fit without saying so. The client logs both sizes when it starts. To get a bigger window, set `num_ctx` in the model's `options`. A bigger window takes more memory on the server. Complete list of Ollama models [here](https://ollama.com/library). This wrapper must be used with the **OllamaClient**.
+  - A LLM/VLM model loaded from an Ollama checkpoint. Supports configurable generation and deployment options available in Ollama API. For a thinking model, `think=False` makes it answer at once instead of spending its token budget on thinking first, which suits a planner or a tool-calling component. Note that Ollama runs a model with a smaller context window than the model supports, unless it is told otherwise, and it cuts a prompt that does not fit without saying so. The client logs both sizes when it starts. To get a bigger window, set `num_ctx` in the model's `options`. A bigger window takes more memory on the server. `keep_alive` sets how long Ollama keeps the model in memory after a request. By default it stays loaded until the component is deactivated, so no request waits for it to load again. Complete list of Ollama models [here](https://ollama.com/library). This wrapper must be used with the **OllamaClient**.
 
 * - **TransformersLLM**
   - LLM models from HuggingFace/ModelScope based checkpoints. Supports quantization ("4bit", "8bit") specification. This model wrapper can be used with the **GenericHTTPClient** or any of the RoboML clients.
@@ -79,13 +79,13 @@ EmbodiedAgents includes lightweight models that run directly on the robot withou
 * - **LocalSTT**
   - SpeechToText
   - sherpa-onnx
-  - csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
+  - csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2 on a GPU, csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8 on the CPU
   - `pip install sherpa-onnx`
 
 * - **LocalTTS**
   - TextToSpeech
   - sherpa-onnx
-  - csukuangfj2/sherpa-onnx-pocket-tts-int8-2026-01-26
+  - csukuangfj/kokoro-multi-lang-v1_0 on a GPU, csukuangfj2/sherpa-onnx-pocket-tts-int8-2026-01-26 on the CPU
   - `pip install sherpa-onnx`
 
 * - **LocalVision**
@@ -95,13 +95,13 @@ EmbodiedAgents includes lightweight models that run directly on the robot withou
   - `pip install onnxruntime`
 ```
 
-A local model is turned on with `enable_local_model=True` in the component's config (`enable_local_classifier=True` for Vision), or at run time by the `fallback_to_local` action, which is what a recipe wires to a lost connection. The weights are downloaded on first use, from HuggingFace or, for the Vision detector and the voice-activity and wakeword models of SpeechToText, from a URL whose default is pinned to a checksum. `local_model_path` in the config (`local_classifier_model_path` for Vision) points at another checkpoint. The defaults are not the only families each backend runs: the LLM and VLM take any GGUF checkpoint llama.cpp loads, with the VLM family, Qwen-VL, Gemma, Moondream, MiniCPM or LLaVA, recognised from the name; speech recognition covers Parakeet and other transducers, Whisper, Moonshine, SenseVoice, Paraformer and more; and speech synthesis covers Pocket TTS, Kokoro, Matcha, VITS, Supertonic, ZipVoice and Kitten.
+A local model is turned on with `enable_local_model=True` in the component's config (`enable_local_classifier=True` for Vision), or at run time by the `fallback_to_local` action, which is what a recipe wires to a lost connection. The weights are downloaded on first use, from HuggingFace or, for the Vision detector and the voice-activity and wakeword models of SpeechToText, from a URL whose default is pinned to a checksum. `local_model_path` in the config (`local_classifier_model_path` for Vision) points at another checkpoint. When it is not set, the component loads the default for the device it runs on. For the speech models that is the CPU's default if the installed sherpa-onnx has no GPU support. The defaults are not the only families each backend runs: the LLM and VLM take any GGUF checkpoint llama.cpp loads, with the VLM family, Qwen-VL, Gemma, Moondream, MiniCPM or LLaVA, recognised from the name; speech recognition covers Parakeet and other transducers, Whisper, Moonshine, SenseVoice, Paraformer and more; and speech synthesis covers Pocket TTS, Kokoro, Matcha, VITS, Supertonic, ZipVoice and Kitten, and Phonon models through the `ptts` package.
 
 Two config fields tune them. `local_model_options` passes backend options through, such as `filename` to pick one GGUF file out of a repository, `model_type` to name the family when it cannot be inferred, or a TTS family's speed and style knobs, and `speaker_id` picks a voice for models that have several.
 
 ```{note}
 - The container and pixi installs of EMOS include these dependencies, with CUDA builds of `llama-cpp-python` and `sherpa-onnx` where the board has a toolkit. On a native install add them as shown above.
-- The wakeword spotter of SpeechToText also needs `pip install sentencepiece`.
+- Two packages are not added by `emos install`: `sentencepiece`, for the wakeword spotter of SpeechToText, and `ptts`, for a Phonon voice. The install command depends on your mode (Pixi: `cd ~/.local/share/emos && pixi add --pypi <package>`; Native: `pip install <package>`; Container: `docker exec -it emos pip install <package>`).
 - GPU builds exist for `llama-cpp-python` (CUDA and Metal) and for `onnxruntime` (`onnxruntime-gpu`).
 ```
 

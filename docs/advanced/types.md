@@ -14,7 +14,7 @@ When defining a [Topic](../concepts/topics.md), you pass the message type as a s
 | **Float32MultiArray** | std_msgs | Array of single-precision floats |
 | **Float64** | std_msgs | Double-precision float |
 | **Float64MultiArray** | std_msgs | Array of double-precision floats |
-| **Audio** | std_msgs | Raw audio bytes, carried as a `ByteMultiArray` |
+| **Audio** | std_msgs | Raw audio bytes, carried as a `ByteMultiArray`. In a recipe that imports from `agents`, `Audio` is the [intelligence message](#intelligence-messages) of the same name instead |
 
 ## Geometry Messages
 
@@ -58,7 +58,9 @@ These types are defined by EmbodiedAgents for AI component communication.
 
 | Message | ROS 2 Package | Description |
 |:---|:---|:---|
-| **StreamingString** | automatika_embodied_agents | String chunk for streaming applications (e.g., LLM tokens) |
+| **StreamingString** | automatika_embodied_agents | String chunk for streaming applications (e.g., LLM tokens). A text that is neither streamed nor done is interim, and the next one replaces it. In a spoken conversation it also carries the user's turn it belongs to and, when known, the `speaker` |
+| **Audio** | automatika_embodied_agents | Sound, either whole as a sound file such as WAV, or as a piece of a stream: raw 16-bit samples with their `sample_rate` and `channels`, and in a spoken conversation the user's turn they belong to |
+| **VoiceSignal** | automatika_embodied_agents | A change in a spoken conversation, published on the `voice_signals` topic by the components that listen and speak. Its `kind` says whether the user started speaking, the user's turn ended or was dismissed, the user spoke over the robot, or the robot started or stopped speaking. It carries the turn it is about and, for a reply that stopped, the `text` that was spoken and whether it was `complete` |
 | **Video** | automatika_embodied_agents | A sequence of image frames |
 | **Detections** | automatika_embodied_agents | 2D bounding boxes with labels and confidence scores |
 | **DetectionsMultiSource** | automatika_embodied_agents | Detections from multiple input sources |

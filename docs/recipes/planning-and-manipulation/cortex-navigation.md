@@ -225,10 +225,13 @@ cortex = Cortex(
     config=CortexConfig(
         max_planning_steps=5,
         max_execution_steps=15,
+        skip_output_after_speaking_action=True,  # Say nothing twice after a tts-say step
     ),
     component_name="cortex",
 )
 ```
+
+Cortex publishes its answer to a question on `cortex_output`, and after a task with steps one short sentence on how it went, so the robot speaks both. When the last step of a plan already spoke through `tts-say`, `skip_output_after_speaking_action` leaves that sentence out.
 
 That's the whole agent. **No `actions=[...]` is needed** -- the agent's tool palette is everything the other components contribute.
 

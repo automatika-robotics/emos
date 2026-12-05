@@ -156,7 +156,7 @@ A few things worth seeing here:
 
 ## Step 4: Voice
 
-Cortex will route its replies straight through TTS so the robot speaks its answers:
+Cortex will route its replies straight through TTS so the robot speaks its answers, and after a task one short sentence on how it went:
 
 ```python
 from agents.components import TextToSpeech
@@ -186,10 +186,16 @@ planner_client = OllamaClient(planner_model)
 cortex = Cortex(
     output=tts_in,
     model_client=planner_client,
-    config=CortexConfig(max_planning_steps=5, max_execution_steps=15),
+    config=CortexConfig(
+        max_planning_steps=5,
+        max_execution_steps=15,
+        skip_output_after_speaking_action=True,  # Say nothing twice after a tts-say step
+    ),
     component_name="cortex",
 )
 ```
+
+When the last step of a plan already spoke through `tts-say`, `skip_output_after_speaking_action` leaves out the sentence on how the task went.
 
 That is the entire agent. When the launcher activates Cortex:
 

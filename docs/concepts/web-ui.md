@@ -40,6 +40,7 @@ launcher.bringup()
 
 - {material-regular}`tune;1.2em;sd-text-primary` **Settings.** A panel per component with every configuration parameter, editable while the recipe runs.
 - {material-regular}`dashboard;1.2em;sd-text-primary` **Inputs and outputs.** Text, numbers, booleans, points and poses as forms, a pose also picked on the map with its heading set by dragging; audio recorded from the microphone; live images and occupancy grids as cards, and everything else as a log of messages. EmbodiedAgents adds cards for its own types, such as detections and streamed text, and a package can register cards for types of its own.
+- {material-regular}`record_voice_over;1.2em;sd-text-primary` **Conversation.** In a recipe with the speech components of EmbodiedAgents, an audio input also has a talk button. It starts a spoken conversation with the robot in real time, over the microphone and the speakers of the browser, and the card shows what both sides said. The [Conversational Agent](../recipes/foundation/conversational-agent.md) recipe builds one.
 - {material-regular}`task_alt;1.2em;sd-text-primary` **Tasks.** A card for each of the recipe's action servers, and one for each [routine](routines.md) passed to `enable_ui`, with its steps checked off as they complete, a log of the steps it entered, and start, pause, resume and abort as its state allows.
 - {material-regular}`hub;1.2em;sd-text-primary` **System graph.** A draggable view of the running recipe: components as nodes, topics as typed edges, events and actions as elements of their own, each with a detail card. [Visualizing the System Graph](../recipes/events-and-resilience/visualizing-system-graph.md) is a hands-on tour.
 - {material-regular}`devices;1.2em;sd-text-primary` **Any screen.** The layout adapts from a desktop to a phone, and its assets are served from the robot, so it works with no internet.
@@ -140,6 +141,12 @@ curl -sk https://robot.local:5001/api/inputs/question \
 ### Routines
 
 The routines given to `enable_ui` are listed by `GET /api/routines` and read one at a time with `GET /api/routines/{name}`. `POST /api/routines/{name}/start`, `/pause`, `/resume` and `/abort` control one; an abort takes an optional `{"reason": "..."}`. A command the routine cannot take in its current state, such as pausing one that is not running, is refused with `409` and the reason. `WS /api/routines/{name}/state` pushes the routine's state on connect and on every change, in the JSON described under [Routines](routines.md#following-progress).
+
+### Voice
+
+A recipe built on EmbodiedAgents that gives an `Audio` topic to `enable_ui` also serves `WS /api/agents/voice`, the socket the talk button uses, so another client can hold the same conversation. It needs the `command` scope. One client at a time has the microphone: a client that connects with `?talk=1` gets it when it is free, and the first message says whether it did, `{"talker": true}`.
+
+The client with the microphone sends it as binary frames of 16-bit mono samples at 16 kHz. It receives the robot's voice as binary frames too: a 12-byte little-endian header, with the sample rate and the turn as `uint32`, the channels and whether the reply ends here as `uint8` and two bytes of padding, followed by 16-bit samples. Every client receives the voice signals as `{"kind", "turn_id", "complete", "text"}`, where `kind` is the number of the signal in the `VoiceSignal` message, and the texts of the recipe's outputs as `{"topic", "source", "text", "done"}`.
 
 ### Errors
 

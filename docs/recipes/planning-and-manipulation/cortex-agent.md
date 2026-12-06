@@ -124,10 +124,11 @@ from agents.ros import Action
 planner_model = OllamaModel(name="qwen", checkpoint="qwen3.5:latest")
 planner_client = OllamaClient(planner_model)
 
-# Cortex publishes its text-only replies (cases where the planner decides no
-# tool calls are needed) to this topic for downstream consumers (e.g. the Web
-# UI). When the planner *does* want the robot to speak, it calls ``tts-say``
-# as a tool -- it does not rely on this topic being subscribed by TTS.
+# Cortex publishes the planner's text to this topic for downstream consumers
+# (e.g. the Web UI): its reply when no tool calls are needed, and one short
+# sentence on how a task with steps went. When the planner *does* want the
+# robot to speak, it calls ``tts-say`` as a tool -- it does not rely on this
+# topic being subscribed by TTS.
 cortex_output = Topic(name="cortex_output", msg_type="String")
 
 cortex = Cortex(

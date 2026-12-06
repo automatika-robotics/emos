@@ -117,3 +117,41 @@ func TestLoadManifestRejectsUnknownKeys(t *testing.T) {
 		t.Fatal("expected an error for an unknown top-level key")
 	}
 }
+
+func TestLoadManifestCMakeArgs(t *testing.T) {
+	dir := t.TempDir()
+	body := `
+sources:
+  - git: https://github.com/RoboSense-LiDAR/rslidar_sdk
+    cmake_args: [-DENABLE_TRANSFORM=ON, -DENABLE_IMU_DATA_PARSE=ON]
+  - git: https://github.com/RoboSense-LiDAR/rslidar_msg
+`
+	if err := os.WriteFile(filepath.Join(dir, ManifestFile), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-DENABLE_TRANSFORM=ON", "-DENABLE_IMU_DATA_PARSE=ON"}
+	if !reflect.DeepEqual(m.Sources[0].CMakeArgs, want) {
+		t.Errorf("source[0] cmake_args = %q, want %q", m.Sources[0].CMakeArgs, want)
+	}
+	if m.Sources[1].CMakeArgs != nil {
+		t.Errorf("source[1] cmake_args = %q, want none", m.Sources[1].CMakeArgs)
+	}
+}
+
+func TestLoadManifestRejectsMalformedCMakeArgs(t *testing.T) {
+	// Each of these would reach CMake as something other than a definition.
+	for _, arg := range []string{"ENABLE_TRANSFORM=ON", "-DENABLE_TRANSFORM", "--fresh", `""`} {
+		dir := t.TempDir()
+		body := "sources:\n  - git: https://example.com/x\n    cmake_args: [" + arg + "]\n"
+		if err := os.WriteFile(filepath.Join(dir, ManifestFile), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadManifest(dir); err == nil {
+			t.Errorf("cmake_args [%s] should be rejected", arg)
+		}
+	}
+}

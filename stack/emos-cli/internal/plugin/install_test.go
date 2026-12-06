@@ -13,12 +13,14 @@ import (
 	"github.com/automatika-robotics/emos-cli/internal/config"
 )
 
-// fakePixi stands in for pixi: colcon builds write an overlay marker (or fail
-// when FAKE_BUILD_FAIL is set), inspect prints a describe() with FAKE_ROLE, and
-// pixi add records its arguments in FAKE_PIXI_ADDS.
+// fakePixi stands in for pixi: colcon builds record their command in
+// FAKE_BUILDS and write an overlay marker (or fail when FAKE_BUILD_FAIL is set),
+// inspect prints a describe() with FAKE_ROLE, and pixi add records its
+// arguments in FAKE_PIXI_ADDS.
 const fakePixi = `#!/bin/sh
 case "$*" in
 *"colcon build"*)
+	echo "$*" >> "$FAKE_BUILDS"
 	[ -n "$FAKE_BUILD_FAIL" ] && { echo "build failed"; exit 1; }
 	mkdir -p "$FAKE_WS/install" && echo new > "$FAKE_WS/install/marker"
 	exit 0 ;;
@@ -58,6 +60,7 @@ func useTempInstall(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_WS", config.WorkspaceDir)
 	t.Setenv("FAKE_PIXI_ADDS", filepath.Join(root, "pixi-adds.log"))
+	t.Setenv("FAKE_BUILDS", filepath.Join(root, "builds.log"))
 
 	writeFile(t, filepath.Join(config.PluginSrcDir(), "old_robot", "package.xml"), "old")
 	writeFile(t, filepath.Join(config.PluginOverlayDir(), "marker"), "old\n")

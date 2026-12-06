@@ -28,10 +28,11 @@ type Manifest struct {
 
 // Source is one repository to clone into the workspace and build from source.
 type Source struct {
-	Git       string `yaml:"git"`       // clone URL
-	Ref       string `yaml:"ref"`       // tag or branch; empty = default branch
-	Recursive bool   `yaml:"recursive"` // init nested submodules on clone
-	Name      string `yaml:"name"`      // workspace dir name; default = repo basename
+	Git       string   `yaml:"git"`        // clone URL
+	Ref       string   `yaml:"ref"`        // tag or branch; empty = default branch
+	Recursive bool     `yaml:"recursive"`  // init nested submodules on clone
+	Name      string   `yaml:"name"`       // workspace dir name; default = repo basename
+	CMakeArgs []string `yaml:"cmake_args"` // -D<option>=<value>, for this source's packages only
 }
 
 // Deps are a plugin's installable dependencies, grouped by ecosystem.
@@ -85,6 +86,12 @@ func LoadManifest(dir string) (*Manifest, error) {
 		}
 		if err := checkDirName(s.PackageName()); err != nil {
 			return nil, fmt.Errorf("%s: sources[%d]: %w", ManifestFile, i, err)
+		}
+		for _, arg := range s.CMakeArgs {
+			if !strings.HasPrefix(arg, "-D") || !strings.Contains(arg, "=") {
+				return nil, fmt.Errorf("%s: sources[%d]: cmake_args: %q is not of the form -D<option>=<value>",
+					ManifestFile, i, arg)
+			}
 		}
 	}
 	return &m, nil

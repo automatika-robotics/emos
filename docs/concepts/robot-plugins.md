@@ -130,6 +130,7 @@ sources:                                  # repositories built from source, next
   - git: https://github.com/RoboSense-LiDAR/rslidar_sdk
     ref: v1.5.20                          # tag or branch
     recursive: true                       # clone its submodules too
+    cmake_args: [-DENABLE_TRANSFORM=ON]   # CMake options for this source only
 deps:
   ros: [realsense2_camera]                # ROS packages, installed as ros-<distro>-<name>
   system:
@@ -137,7 +138,7 @@ deps:
     apt: [libpcap0.8-dev, ffmpeg]         # for native installs
 ```
 
-`sources` are for drivers that have no binary package: they are cloned into the plugin workspace and built together with the plugin, in every install mode. `deps` are installed as binaries, from RoboStack and conda-forge on a pixi install and with rosdep and apt on a native install. Native installs resolve dependencies from the plugin's `package.xml`, so declare the ROS packages there as well. Container installs build the plugin but only print the dependencies, since packages cannot be added to the image from a running robot.
+`sources` are for drivers that have no binary package: they are cloned into the plugin workspace and built together with the plugin, in every install mode. A source that needs build options lists them in `cmake_args`, each as `-D<option>=<value>`. `deps` are installed as binaries, from RoboStack and conda-forge on a pixi install and with rosdep and apt on a native install. Native installs resolve dependencies from the plugin's `package.xml`, so declare the ROS packages there as well. Container installs build the plugin but only print the dependencies, since packages cannot be added to the image from a running robot.
 
 ```{seealso}
 - [Plugins](../getting-started/plugins.md) for installing and using plugins.

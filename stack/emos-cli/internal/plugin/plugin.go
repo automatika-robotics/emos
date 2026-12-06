@@ -20,10 +20,13 @@ import (
 	"github.com/automatika-robotics/emos-cli/internal/installer"
 )
 
+// cmakeBuildType is the CMake argument every package is built with.
+const cmakeBuildType = "-DCMAKE_BUILD_TYPE=Release"
+
 // colconBuild is the build invocation, run from the workspace root so the
 // overlay lands at ~/emos/workspace/install.
 const colconBuild = "colcon build --merge-install --symlink-install " +
-	"--cmake-args -DCMAKE_BUILD_TYPE=Release"
+	"--cmake-args " + cmakeBuildType
 
 // Resolve looks up a plugin slug in the support-portal registry.
 func Resolve(slug string) (api.Plugin, error) {
@@ -328,6 +331,9 @@ func rebuild(cfg *config.EMOSConfig, tx *txn, keep map[string]bool, out io.Write
 	if err := tx.setAside(config.PluginOverlayDir()); err != nil {
 		return fmt.Errorf("clear plugin overlay: %w", err)
 	}
+	if err := applyCMakeArgs(tx); err != nil {
+		return fmt.Errorf("set CMake arguments: %w", err)
+	}
 	fmt.Fprintf(out, "Building plugins (%s mode)\n", cfg.Mode)
 	if err := build(cfg, out); err != nil {
 		return fmt.Errorf("colcon build: %w", err)
@@ -421,10 +427,15 @@ func orphanSources(keep map[string]bool) ([]string, error) {
 
 // build compiles the plugin into the overlay, dispatching on install mode.
 func build(cfg *config.EMOSConfig, out io.Writer) error {
+	colcon := colconBuild
+	if _, err := os.Stat(filepath.Join(config.WorkspaceDir, metaFile)); err == nil {
+		// Named explicitly, so a colcon that cannot read it fails the build.
+		colcon += " --metas " + metaFile
+	}
 	switch cfg.Mode {
 	case config.ModeNative:
 		shell := fmt.Sprintf("source %s && cd %s && %s",
-			quote(rosSetup(cfg.ROSDistro)), quote(config.WorkspaceDir), colconBuild)
+			quote(rosSetup(cfg.ROSDistro)), quote(config.WorkspaceDir), colcon)
 		return runStreaming("bash", []string{"-c", shell}, "", out)
 
 	case config.ModePixi:
@@ -434,13 +445,13 @@ func build(cfg *config.EMOSConfig, out io.Writer) error {
 		}
 		shell := fmt.Sprintf("source %s && cd %s && %s",
 			quote(filepath.Join(cfg.PixiProjectDir, "install", "setup.sh")),
-			quote(config.WorkspaceDir), colconBuild)
+			quote(config.WorkspaceDir), colcon)
 		return runStreaming(pixiBin, pixiRunArgs(cfg, shell), "", out, installer.WithoutSourcedROS(os.Environ())...)
 
 	case config.ModeOSSContainer:
 		// The image entrypoint sources the ROS stack; the overlay lands in the
 		// mounted /emos/workspace, which is ~/emos/workspace on the host.
-		shell := "cd /emos/workspace && " + colconBuild
+		shell := "cd /emos/workspace && " + colcon
 		return container.RunEphemeral(cfg.ImageTag, shell, out)
 	}
 	return fmt.Errorf("unsupported install mode for plugins: %s", cfg.Mode)

@@ -18,6 +18,8 @@ export const keys = {
   recipeDetail: (name: string) => ['recipes', 'detail', name] as const,
   pluginsRemote: ['plugins', 'remote'] as const,
   pluginsInstalled: ['plugins', 'installed'] as const,
+  maps: ['maps'] as const,
+  map: (name: string) => ['maps', name] as const,
   runs: ['runs'] as const,
   run: (id: string) => ['runs', id] as const,
   jobs: ['jobs'] as const,
@@ -97,6 +99,28 @@ export const usePluginsInstalled = () =>
     queryKey: keys.pluginsInstalled,
     queryFn: api.pluginsInstalled,
     staleTime: 10_000,
+  });
+
+// A robot without a map store answers 404 with the reason, which is final.
+const retryUnlessRefused = (count: number, err: Error) =>
+  !(err instanceof ApiException && err.status < 500) && count < 1;
+
+// Refetched now and then, so a map built from a terminal shows up.
+export const useMaps = () =>
+  createQuery({
+    queryKey: keys.maps,
+    queryFn: api.maps,
+    retry: retryUnlessRefused,
+    refetchInterval: 15_000,
+    staleTime: 5000,
+  });
+
+export const useMap = (name: string) =>
+  createQuery({
+    queryKey: keys.map(name),
+    queryFn: () => api.mapGet(name),
+    retry: retryUnlessRefused,
+    enabled: !!name,
   });
 
 export const useRuns = () =>
@@ -196,6 +220,31 @@ export function useRemovePlugin() {
       startedPluginJobs.add(job_id);
       qc.invalidateQueries({ queryKey: keys.jobs });
     },
+  });
+}
+
+// Every map change refreshes the list and the details under it.
+export function useUseMap() {
+  const qc = useQueryClient();
+  return createMutation({
+    mutationFn: (name: string) => api.mapUse(name),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.maps }),
+  });
+}
+
+export function useDeleteMap() {
+  const qc = useQueryClient();
+  return createMutation({
+    mutationFn: (name: string) => api.mapDelete(name),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.maps }),
+  });
+}
+
+export function useImportMap() {
+  const qc = useQueryClient();
+  return createMutation({
+    mutationFn: (archive: File) => api.mapImport(archive),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.maps }),
   });
 }
 

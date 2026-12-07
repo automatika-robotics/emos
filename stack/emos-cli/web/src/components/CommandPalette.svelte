@@ -65,6 +65,8 @@
     out.push(
       { id: 'nav:recipes', label: 'Open Recipes', sub: 'Browse installed and catalog', icon: ArrowRight,
         run: () => { paletteOpen.set(false); navigate('/recipes'); } },
+      { id: 'nav:maps', label: 'Open Maps', sub: 'See and manage the robot\'s maps', icon: ArrowRight,
+        run: () => { paletteOpen.set(false); navigate('/maps'); } },
       { id: 'nav:runs', label: 'Open Runs', sub: 'See recent activity', icon: ArrowRight,
         run: () => { paletteOpen.set(false); navigate('/runs'); } },
       { id: 'nav:system', label: 'Open System', sub: 'Install mode, distro, QR', icon: ArrowRight,

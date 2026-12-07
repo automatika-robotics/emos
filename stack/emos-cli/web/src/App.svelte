@@ -13,6 +13,8 @@
   import Dashboard from '$routes/Dashboard.svelte';
   import Recipes from '$routes/Recipes.svelte';
   import RecipeDetail from '$routes/RecipeDetail.svelte';
+  import Maps from '$routes/Maps.svelte';
+  import MapDetail from '$routes/MapDetail.svelte';
   import Plugins from '$routes/Plugins.svelte';
   import Runs from '$routes/Runs.svelte';
   import RunDetail from '$routes/RunDetail.svelte';
@@ -25,6 +27,8 @@
     '/recipes': Recipes,
     '/recipes/:name': RecipeDetail,
     '/catalog/:name': CatalogRecipe,
+    '/maps': Maps,
+    '/maps/:name': MapDetail,
     '/plugins': Plugins,
     '/runs': Runs,
     '/runs/:id': RunDetail,

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { link, path as route } from '$lib/router';
-  import { LayoutDashboard, BookMarked, Plug, Activity, Cpu, BookOpen, ExternalLink, LifeBuoy, BadgeCheck } from 'lucide-svelte';
+  import { LayoutDashboard, BookMarked, Map as MapIcon, Plug, Activity, Cpu, BookOpen, ExternalLink, LifeBuoy, BadgeCheck } from 'lucide-svelte';
   import Logo from './Logo.svelte';
   import { useInfo, useLicense } from '$lib/queries';
 
@@ -10,6 +10,7 @@
   const items = [
     { href: '/', label: 'Console', icon: LayoutDashboard },
     { href: '/recipes', label: 'Recipes', icon: BookMarked },
+    { href: '/maps', label: 'Maps', icon: MapIcon },
     { href: '/plugins', label: 'Plugins', icon: Plug },
     { href: '/runs', label: 'Runs', icon: Activity },
     { href: '/system', label: 'System', icon: Cpu },

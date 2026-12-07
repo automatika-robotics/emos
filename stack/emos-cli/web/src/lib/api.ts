@@ -171,6 +171,40 @@ export interface RecipeDetail extends LocalRecipe {
   sensor_topics?: ExtractedTopic[];
 }
 
+// MapGrid is a map's occupancy grid: its cell size in metres, its size in cells.
+export interface MapGrid {
+  resolution: number;
+  width: number;
+  height: number;
+}
+
+// MapInfo is one map in the robot's store.
+export interface MapInfo {
+  name: string;
+  active: boolean;
+  modified: string;
+  has_grid: boolean; // false for a map a recipe cannot load
+  grid?: MapGrid;
+}
+
+// MapsView is the robot's maps, newest first. `manage` says they can be
+// changed from the dashboard.
+export interface MapsView {
+  manage: boolean;
+  maps: MapInfo[];
+}
+
+// MapDetail adds what the mapping session recorded, for a map EMOS built.
+export interface MapDetail extends MapInfo {
+  path: string;
+  created_at?: string;
+  duration_s?: number;
+  points?: number;
+  environment?: string;
+  robot?: string;
+  archive_bytes?: number; // size of the files a download packs
+}
+
 export type RunStatus = 'preparing' | 'running' | 'finished' | 'failed' | 'canceled';
 
 export interface Run {
@@ -229,6 +263,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return parsed as T;
 }
 
+// requestBlob fetches a binary body, such as a picture, with the token.
+async function requestBlob(path: string): Promise<Blob> {
+  const headers = new Headers();
+  const tok = getToken();
+  if (tok) headers.set('Authorization', `Bearer ${tok}`);
+  const res = await fetch(API_BASE + path, { headers });
+  if (!res.ok) {
+    if (res.status === 401) clearToken();
+    const text = await res.text();
+    let parsed: APIError | string = text;
+    try {
+      parsed = JSON.parse(text) as APIError;
+    } catch {
+      /* not JSON: keep the text */
+    }
+    throw new ApiException(res.status, parsed);
+  }
+  return res.blob();
+}
+
 // ---- Endpoints ----
 
 export const api = {
@@ -269,6 +323,27 @@ export const api = {
     request<{ job_id: string }>(`/plugins/${encodeURIComponent(slug)}/install`, { method: 'POST' }),
   pluginRemove: (slug: string) =>
     request<{ job_id: string }>(`/plugins/${encodeURIComponent(slug)}`, { method: 'DELETE' }),
+
+  maps: () => request<MapsView>('/maps'),
+  mapGet: (name: string) => request<MapDetail>(`/maps/${encodeURIComponent(name)}`),
+  mapImage: (name: string) => requestBlob(`/maps/${encodeURIComponent(name)}/image`),
+  mapUse: (name: string) =>
+    request<void>(`/maps/${encodeURIComponent(name)}/use`, { method: 'POST' }),
+  mapDelete: (name: string) =>
+    request<void>(`/maps/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  // The archive is the request's body; the map's name is the one inside it.
+  mapImport: (archive: File) =>
+    request<MapInfo>('/maps/import', {
+      method: 'POST',
+      body: archive,
+      headers: { 'Content-Type': 'application/zip' },
+    }),
+  // A download the browser saves itself cannot carry the token, so its URL
+  // carries a single-use ticket.
+  mapArchiveURL: async (name: string) => {
+    const { ticket } = await api.authSSETicket();
+    return `${API_BASE}/maps/${encodeURIComponent(name)}/archive?ticket=${encodeURIComponent(ticket)}`;
+  },
 
   runs: () => request<Run[]>('/runs'),
   runStart: (recipe: string, opts: { rmw?: string } = {}) =>

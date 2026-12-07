@@ -375,17 +375,34 @@ type zipEntry struct {
 }
 
 // zipMap writes a map's files into a new zip at path, each under the map's
-// name: its top-level files, or with debug every file under its directory.
+// name. Top-level files, or with debug every file under its directory.
 func zipMap(m *Map, path string, debug bool) error {
-	files, err := mapFiles(m.Path, debug)
-	if err != nil {
-		return err
-	}
 	out, err := os.Create(path)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
+	if err := zipInto(out, m, debug); err != nil {
+		return err
+	}
+	return out.Close()
+}
+
+// WriteArchive writes the archive Export makes of a map EMOS built to w, for
+// a caller that sends it on instead of keeping it.
+func (d *Declaration) WriteArchive(w io.Writer, m *Map) error {
+	if d.Kind != KindNative {
+		return fmt.Errorf("this robot maps with its own software, which packs its maps itself")
+	}
+	return zipInto(w, m, false)
+}
+
+// zipInto writes a map's files as a zip to out.
+func zipInto(out io.Writer, m *Map, debug bool) error {
+	files, err := mapFiles(m.Path, debug)
+	if err != nil {
+		return err
+	}
 	zw := zip.NewWriter(out)
 	for _, f := range files {
 		header, err := zip.FileInfoHeader(f.info)
@@ -405,10 +422,7 @@ func zipMap(m *Map, path string, debug bool) error {
 			return err
 		}
 	}
-	if err := zw.Close(); err != nil {
-		return err
-	}
-	return out.Close()
+	return zw.Close()
 }
 
 // mapFiles lists a map directory's regular files, those at its top level or

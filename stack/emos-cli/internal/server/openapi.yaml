@@ -280,6 +280,87 @@ paths:
                   job_id: { type: string }
         "404": { description: not installed }
         "409": { description: another plugin install, update or removal is in progress, or a recipe is running }
+  /maps:
+    get:
+      summary: The maps in this robot's store, newest first
+      responses:
+        "200": { description: ok; `manage` says whether the maps can be changed from here }
+        "403": { description: the store cannot be read by the user EMOS runs as }
+        "404": { description: no robot plugin is installed, or it declares no mapping support; the message says which }
+  /maps/import:
+    post:
+      summary: Unpack a map archive, sent as the request body, into the store
+      requestBody:
+        required: true
+        content:
+          application/zip: {}
+      responses:
+        "201": { description: imported }
+        "400": { description: not a map archive exported by EMOS }
+        "409": { description: a map of that name is already in the store }
+        "501": { description: this robot's maps are managed by its own software }
+  /maps/{name}:
+    get:
+      summary: One map, with what its mapping session recorded
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: ok }
+        "404": { description: no such map }
+    delete:
+      summary: Delete a map
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: deleted }
+        "409": { description: it is the active map }
+        "501": { description: this robot's maps are managed by its own software }
+  /maps/{name}/image:
+    get:
+      summary: The map's occupancy grid as a PNG
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: image/png
+          content:
+            image/png: {}
+        "404": { description: the map has nothing to show }
+  /maps/{name}/use:
+    post:
+      summary: Make a map the active one
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: active }
+        "409": { description: the map has no occupancy grid }
+        "501": { description: this robot's maps are managed by its own software }
+  /maps/{name}/archive:
+    get:
+      summary: Download a map as the archive `emos map export` makes (single-use ticket via ?ticket=)
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: application/zip
+          content:
+            application/zip: {}
+        "501": { description: this robot's maps are managed by its own software }
   /runs:
     get:
       summary: Currently running + recent finished runs

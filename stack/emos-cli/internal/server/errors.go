@@ -23,6 +23,7 @@ const (
 	codeOffline         = "offline"
 	codeAlreadyRunning  = "already_running"
 	codeUpstreamFailure = "upstream_failure"
+	codeUnsupported     = "unsupported"
 )
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

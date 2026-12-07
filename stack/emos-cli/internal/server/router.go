@@ -21,7 +21,7 @@ func (s *Server) buildRouter() http.Handler {
 	r.Use(middleware.RealIP)
 	r.Use(s.requestLogger())
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(60 * time.Second))
+	r.Use(requestTimeout(60*time.Second, isMapTransfer))
 
 	// Restrict to local-loopback, the device's mDNS name, and the
 	// shared `emos.local` shortcut.
@@ -69,6 +69,13 @@ func (s *Server) buildRouter() http.Handler {
 			r.Post("/plugins/{slug}/install", s.handlePluginInstall)
 			r.Delete("/plugins/{slug}", s.handlePluginRemoveSlug)
 
+			r.Get("/maps", s.handleMapsList)
+			r.Post("/maps/import", s.handleMapImport)
+			r.Get("/maps/{name}", s.handleMapGet)
+			r.Delete("/maps/{name}", s.handleMapDelete)
+			r.Get("/maps/{name}/image", s.handleMapImage)
+			r.Post("/maps/{name}/use", s.handleMapUse)
+
 			r.Get("/runs", s.handleRunsList)
 			r.Post("/runs", s.handleRunsStart)
 			r.Get("/runs/{id}", s.handleRunGet)
@@ -86,6 +93,7 @@ func (s *Server) buildRouter() http.Handler {
 			r.Use(s.sseTicketRequired)
 			r.Get("/runs/{id}/logs", s.handleRunLogs)
 			r.Get("/jobs/{id}/logs", s.handleJobLogs)
+			r.Get("/maps/{name}/archive", s.handleMapArchive)
 		})
 	})
 
@@ -101,6 +109,22 @@ func (s *Server) buildRouter() http.Handler {
 	}
 
 	return r
+}
+
+// requestTimeout bounds how long a request may take, except one exempt says
+// is allowed as long as it needs.
+func requestTimeout(limit time.Duration, exempt func(*http.Request) bool) func(http.Handler) http.Handler {
+	bounded := middleware.Timeout(limit)
+	return func(next http.Handler) http.Handler {
+		timed := bounded(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if exempt(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			timed.ServeHTTP(w, r)
+		})
+	}
 }
 
 // spaHandler serves the embedded SPA. Any path that doesn't resolve to a

@@ -30,7 +30,7 @@ is_in_container() {
 # environment's CMake searches the environment first (on linux-64 it contains its own
 # OpenCL loader, which does not see the system's OpenCL drivers).
 clean_env() {
-    env -u LD_LIBRARY_PATH -u CONDA_PREFIX -u PIXI_PROJECT_MANIFEST \
+    env -u LD_LIBRARY_PATH -u LD_PRELOAD -u CONDA_PREFIX -u PIXI_PROJECT_MANIFEST \
         -u CC -u CXX -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u CMAKE_ARGS -u CMAKE_PREFIX_PATH \
         PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" "$@"
 }

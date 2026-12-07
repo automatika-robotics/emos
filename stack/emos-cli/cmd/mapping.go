@@ -9,8 +9,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
-	"time"
 
 	"github.com/automatika-robotics/emos-cli/internal/config"
 	"github.com/automatika-robotics/emos-cli/internal/installer"
@@ -289,28 +289,53 @@ func reportDebug(dir string) {
 	ui.Faint("Pack it for debugging with 'emos map export --debug " + filepath.Base(dir) + "'.")
 }
 
-// trackingTimeout is how long the operator waits for the backend to track the
-// robot before being told to check the sensors.
-const trackingTimeout = 60 * time.Second
-
-// waitUntilTracking holds the operator until the backend tracks the robot,
-// which it does once it has found gravity with the robot standing still. It
-// reports whether the operator interrupted instead.
-func waitUntilTracking(sigs <-chan os.Signal, session *mapping.NativeSession) (interrupted bool) {
-	ui.Warn("Keep the robot still: mapping is starting.")
-	timeout := time.NewTimer(trackingTimeout)
-	defer timeout.Stop()
-	select {
-	case <-session.Ready():
-		ui.Success("Mapping is ready.")
-	case <-session.Done():
-	case <-sigs:
-		return true
-	case <-timeout.C:
-		ui.Warn(fmt.Sprintf("Mapping is not tracking the robot after %.0f s. Check that the LiDAR and IMU "+
-			"are publishing. You can drive, but the map may come out tilted.", trackingTimeout.Seconds()))
+// waitOut holds the operator while the run is in phase. It reports whether the
+// operator interrupted instead.
+func waitOut(sigs <-chan os.Signal, run *mapping.NativeRun, phase mapping.Phase) (interrupted bool) {
+	for {
+		state, changed := run.Watch()
+		if state.Phase != phase {
+			return false
+		}
+		select {
+		case <-changed:
+		case <-sigs:
+			return true
+		}
 	}
-	return false
+}
+
+// runWarnings prints a run's warnings for the operator, each once.
+type runWarnings struct {
+	mu    sync.Mutex
+	shown int
+	done  chan struct{}
+}
+
+// followWarnings prints the run's warnings as they come, until it ends.
+func followWarnings(run *mapping.NativeRun) *runWarnings {
+	w := &runWarnings{done: make(chan struct{})}
+	go func() {
+		defer close(w.done)
+		for {
+			state, changed := run.Watch()
+			w.show(state)
+			if state.Phase.Final() {
+				return
+			}
+			<-changed
+		}
+	}()
+	return w
+}
+
+// show prints the warnings in state that have not been printed yet.
+func (w *runWarnings) show(state mapping.RunState) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for ; w.shown < len(state.Warnings); w.shown++ {
+		ui.Warn(state.Warnings[w.shown])
+	}
 }
 
 // mappingGuidance is how to drive for a map that lines up with itself and
@@ -578,51 +603,62 @@ func runNativeMapNew(cfg *config.EMOSConfig, decl *mapping.Declaration, name str
 	mappingGuidance()
 	ui.Info("The session's output is saved to: " + logFile)
 
-	startCtx, cancelStart := cancelOnSignal(sigs)
-	session, err := decl.StartNative(startCtx, cfg.Plugin.EntryPoint, name, opts, start, log, ui.Warn)
-	cancelStart()
-	if err != nil {
-		return explainSession(err, logFile)
+	session := decl.BeginNative(cfg.Plugin.EntryPoint, name, opts, start, log)
+	warnings := followWarnings(session)
+
+	// Nothing is mapped while it starts, so an interrupt gives up.
+	if waitOut(sigs, session, mapping.PhaseStarting) {
+		session.Cancel()
+		<-session.Done()
+	}
+	// For one that ended without a directory, or cancelled and never got to map
+	if state := session.State(); state.Phase.Final() && (state.Dir == "" || errors.Is(state.Err, context.Canceled)) {
+		warnings.show(state)
+		return explainSession(state.Err, logFile)
 	}
 
-	interrupted := waitUntilTracking(sigs, session)
-	select {
-	case <-session.Done(): // ended before it could be driven; said below
-	default:
-		if !interrupted {
-			interrupted = driveUntilStopped(sigs, session.Done())
+	ui.Warn("Keep the robot still: mapping is starting.")
+	interrupted := waitOut(sigs, session, mapping.PhaseSettling)
+	if state := session.State(); state.Phase == mapping.PhaseMapping && !interrupted {
+		warnings.show(state)
+		if state.Tracking {
+			ui.Success("Mapping is ready.")
 		}
+		interrupted = driveUntilStopped(sigs, session.Done())
 	}
 
-	var built *mapping.Map
 	select {
 	case <-session.Done():
 		ui.Warn("The mapping session ended on its own.")
-		built, err = session.Result()
 	default:
 		if interrupted {
 			ui.Warn("Interrupted -- stopping mapping and saving what it has.")
 		}
 		ui.Faint("Ctrl+C gives up on the map.")
-		stopCtx, cancelStop := cancelOnSignal(sigs)
-		err = ui.Spinner("Stopping mapping and saving the map", func() error {
-			var e error
-			built, e = session.Stop(stopCtx)
-			return e
+		session.Save()
+		_ = ui.Spinner("Stopping mapping and saving the map", func() error {
+			select {
+			case <-session.Done():
+			case <-sigs:
+				session.Cancel()
+				<-session.Done()
+			}
+			return session.State().Err
 		})
-		cancelStop()
 	}
+	<-warnings.done
+	state := session.State()
 	if opts.Debug {
 		if err := session.SaveLog(logFile); err != nil {
 			ui.Warn("The session's log could not be kept with the map: " + err.Error())
 		}
-		reportDebug(session.Dir)
+		reportDebug(state.Dir)
 	}
-	if err != nil {
-		return explainSession(err, logFile)
+	if state.Err != nil {
+		return explainSession(state.Err, logFile)
 	}
-	reportSaved(built)
-	hintUse(built)
+	reportSaved(state.Map)
+	hintUse(state.Map)
 	return nil
 }
 

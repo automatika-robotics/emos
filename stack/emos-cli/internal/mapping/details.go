@@ -22,6 +22,9 @@ import (
 const (
 	// PreviewFile is the picture of the map so far, rewritten while driving.
 	PreviewFile = "preview.png"
+	// StateFile is what the session knows of the map so far, rewritten with
+	// the preview.
+	StateFile = "state.json"
 	// RecordFile is what the session recorded about the finished map.
 	RecordFile = "map.json"
 )
@@ -323,6 +326,44 @@ func (m *Map) ReadRecord() *Record {
 		return nil
 	}
 	return &record
+}
+
+// Progress is how far a map being built has come.
+type Progress struct {
+	// Points is how many points the map holds.
+	Points int
+	// Updated is when the session last redrew the preview.
+	Updated time.Time
+}
+
+// ReadProgress returns what the session building a map in dir last recorded
+// of it, or nil when there is nothing to read.
+func ReadProgress(dir string) *Progress {
+	f, err := os.Open(filepath.Join(dir, StateFile))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	before, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil
+	}
+	// The session rewrites the file in place
+	after, err := f.Stat()
+	if err != nil || !after.ModTime().Equal(before.ModTime()) || after.Size() != before.Size() {
+		return nil
+	}
+	var state struct {
+		Points *int `json:"points"`
+	}
+	if json.Unmarshal(data, &state) != nil || state.Points == nil {
+		return nil
+	}
+	return &Progress{Points: *state.Points, Updated: after.ModTime()}
 }
 
 // ArchiveSize is how many bytes of files an archive of the map packs, before

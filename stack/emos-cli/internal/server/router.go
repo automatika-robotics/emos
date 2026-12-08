@@ -76,6 +76,12 @@ func (s *Server) buildRouter() http.Handler {
 			r.Get("/maps/{name}/image", s.handleMapImage)
 			r.Post("/maps/{name}/use", s.handleMapUse)
 
+			r.Get("/mapping/sessions", s.handleMapSessionsList)
+			r.Post("/mapping/sessions", s.handleMapSessionStart)
+			r.Get("/mapping/sessions/{id}", s.handleMapSessionGet)
+			r.Delete("/mapping/sessions/{id}", s.handleMapSessionDiscard)
+			r.Post("/mapping/sessions/{id}/save", s.handleMapSessionSave)
+
 			r.Get("/runs", s.handleRunsList)
 			r.Post("/runs", s.handleRunsStart)
 			r.Get("/runs/{id}", s.handleRunGet)
@@ -94,6 +100,7 @@ func (s *Server) buildRouter() http.Handler {
 			r.Get("/runs/{id}/logs", s.handleRunLogs)
 			r.Get("/jobs/{id}/logs", s.handleJobLogs)
 			r.Get("/maps/{name}/archive", s.handleMapArchive)
+			r.Get("/mapping/sessions/{id}/events", s.handleMapSessionEvents)
 		})
 	})
 

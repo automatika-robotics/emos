@@ -74,13 +74,18 @@ func (s *Server) handleRunsStart(w http.ResponseWriter, r *http.Request) {
 		cancelCh:       make(chan struct{}),
 		handleAttached: make(chan struct{}),
 	}
-	// Claimed under workMu, the same as a plugin job, so a recipe and a plugin
-	// change can never both start.
+	// Claimed under workMu
 	s.workMu.Lock()
 	if plugin.Busy() {
 		s.workMu.Unlock()
 		writeErr(w, http.StatusConflict, codeConflict,
 			"plugins are being installed, updated or removed; try again once that finishes")
+		return
+	}
+	if s.mapSessions.active() != nil {
+		s.workMu.Unlock()
+		writeErr(w, http.StatusConflict, codeConflict,
+			"a mapping session is running; save or discard it before starting a recipe")
 		return
 	}
 	err = s.runtime.TryLock(run)

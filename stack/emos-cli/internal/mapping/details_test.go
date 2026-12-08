@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"testing"
+	"time"
 )
 
 // writeGrid puts a map_server YAML and its image into dir and returns the
@@ -244,5 +245,38 @@ func TestWriteArchivePacksWhatExportPacks(t *testing.T) {
 	vendor := &Declaration{Kind: KindVendor, Vendor: &Vendor{}}
 	if err := vendor.WriteArchive(&sent, target); err == nil {
 		t.Error("a vendor's map was packed without its tool")
+	}
+}
+
+func TestTheSessionsProgressIsRead(t *testing.T) {
+	dir := t.TempDir()
+	if got := ReadProgress(dir); got != nil {
+		t.Errorf("progress before the first preview = %+v, want none", got)
+	}
+	state := filepath.Join(dir, StateFile)
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(state, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// What emos_mapping's builder writes.
+	write(`{"points": 48211, "ground": {"z": -0.71, "source": "tiles", "tiles": 12, "span": 0.04},
+		"occupied": 310, "free": 5120, "unknown": 990, "elapsed_s": 41.5}`)
+	drawn := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(state, drawn, drawn); err != nil {
+		t.Fatal(err)
+	}
+	got := ReadProgress(dir)
+	if got == nil || got.Points != 48211 || !got.Updated.Equal(drawn) {
+		t.Errorf("progress = %+v", got)
+	}
+
+	// Caught while the session rewrites it.
+	for _, partial := range []string{"", `{"points": 482`} {
+		write(partial)
+		if got := ReadProgress(dir); got != nil {
+			t.Errorf("progress from %q = %+v, want none", partial, got)
+		}
 	}
 }

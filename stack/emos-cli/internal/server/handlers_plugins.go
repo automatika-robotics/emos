@@ -203,8 +203,8 @@ func (s *Server) handlePluginRemoveSlug(w http.ResponseWriter, r *http.Request) 
 }
 
 // claimPlugins takes the plugin lock for a job, refusing while another plugin
-// operation holds it (here or from the CLI) or a recipe is running. On success
-// the job must call the returned unlock when it ends.
+// operation holds it (here or from the CLI), a recipe is running or the robot
+// is mapping. On success the job must call the returned unlock when it ends.
 func (s *Server) claimPlugins(w http.ResponseWriter) (func(), bool) {
 	s.workMu.Lock()
 	defer s.workMu.Unlock()
@@ -222,6 +222,12 @@ func (s *Server) claimPlugins(w http.ResponseWriter) (func(), bool) {
 		unlock()
 		writeErr(w, http.StatusConflict, codeAlreadyRunning,
 			"a recipe is running; stop it before changing plugins")
+		return nil, false
+	}
+	if s.mapSessions.active() != nil {
+		unlock()
+		writeErr(w, http.StatusConflict, codeConflict,
+			"a mapping session is running; save or discard it before changing plugins")
 		return nil, false
 	}
 	return unlock, true

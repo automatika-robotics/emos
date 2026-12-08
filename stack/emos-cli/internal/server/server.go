@@ -38,8 +38,8 @@ type Server struct {
 	// join them.
 	wg sync.WaitGroup
 
-	// workMu makes claiming the recipe slot and taking the plugin lock
-	// mutually exclusive, so a run and a plugin change never both start.
+	// workMu makes claiming the recipe slot, claiming the mapping session
+	// and taking the plugin lock mutually exclusive.
 	workMu sync.Mutex
 
 	cfg    *config.EMOSConfig
@@ -47,11 +47,12 @@ type Server struct {
 	log    *slog.Logger
 	router http.Handler
 
-	auth       *Auth
-	conn       *Connectivity
-	runtime    *Runtime
-	jobs       *Jobs
-	sseTickets *sseTicketStore
+	auth        *Auth
+	conn        *Connectivity
+	runtime     *Runtime
+	mapSessions mapSessions
+	jobs        *Jobs
+	sseTickets  *sseTicketStore
 
 	startedAt time.Time
 
@@ -258,8 +259,8 @@ func (s *Server) stop() error {
 }
 
 // runDrainTimeout bounds the shutdown wait for the active run to stop and its
-// goroutines to finish. The recipe is killed after runStopGrace, which leaves
-// time for the cleanup to run.
+// goroutines to finish. The recipe is killed after runStopGrace and a mapping
+// session after mapStopGrace, which leaves time for the cleanup to run.
 const runDrainTimeout = 25 * time.Second
 
 // goTracked runs fn on a goroutine registered with the shutdown WaitGroup.
@@ -271,9 +272,9 @@ func (s *Server) goTracked(fn func()) {
 	}()
 }
 
-// drainRuns cancels the active run, if any, and joins the tracked run
-// goroutines so strategy.Cleanup() gets to execute before the process
-// exits. A goroutine stuck mid-preflight past its next cancel checkpoint is logged
+// drainRuns cancels the active run and stops the mapping session, if any,
+// and joins the tracked run goroutines so strategy.Cleanup() gets to execute
+// before the process exits. A goroutine stuck mid-preflight past its next cancel checkpoint is logged
 // and abandoned rather than hanging the stop.
 func (s *Server) drainRuns(timeout time.Duration) {
 	deadline := time.After(timeout)
@@ -282,6 +283,10 @@ func (s *Server) drainRuns(timeout time.Duration) {
 		if err := s.runtime.Cancel(cur.ID); err != nil {
 			s.log.Warn("shutdown: cancel run", "err", err)
 		}
+	}
+	if ms := s.mapSessions.active(); ms != nil {
+		s.log.Info("shutdown: stopping the mapping session", "id", ms.ID, "name", ms.Name)
+		ms.shutdown(mapStopGrace)
 	}
 	done := make(chan struct{})
 	go func() {

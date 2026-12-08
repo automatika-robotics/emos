@@ -259,7 +259,7 @@ paths:
                 properties:
                   job_id: { type: string }
         "400": { description: EMOS not installed or missing slug }
-        "409": { description: another plugin install, update or removal is in progress, or a recipe is running }
+        "409": { description: another plugin install, update or removal is in progress, a recipe is running, or the robot is mapping }
         "503": { description: offline }
   /plugins/{slug}:
     delete:
@@ -279,7 +279,7 @@ paths:
                 properties:
                   job_id: { type: string }
         "404": { description: not installed }
-        "409": { description: another plugin install, update or removal is in progress, or a recipe is running }
+        "409": { description: another plugin install, update or removal is in progress, a recipe is running, or the robot is mapping }
   /maps:
     get:
       summary: The maps in this robot's store, newest first
@@ -361,6 +361,89 @@ paths:
           content:
             application/zip: {}
         "501": { description: this robot's maps are managed by its own software }
+  /mapping/sessions:
+    get:
+      summary: The running mapping session, if there is one, then the last one that ended
+      responses:
+        "200": { description: ok }
+    post:
+      summary: Start a mapping session on a robot whose maps EMOS builds itself
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, environment]
+              properties:
+                name: { type: string }
+                environment:
+                  type: string
+                  enum: [indoor, outdoor]
+                debug:
+                  type: boolean
+                  description: Also record the raw LiDAR and IMU data with the map. It is large.
+                rmw:
+                  type: string
+                  enum: [rmw_zenoh_cpp, rmw_fastrtps_cpp]
+                  description: Omit to leave RMW_IMPLEMENTATION as the daemon's environment has it, or ROS's default.
+      responses:
+        "202": { description: accepted; the session starts in the background }
+        "404": { description: no robot plugin is installed, or it declares no mapping support; the message says which }
+        "409": { description: a mapping session or a recipe is running, or plugins are being installed, updated or removed }
+        "501": { description: this robot maps with its own software, or EMOS is installed in a container }
+  /mapping/sessions/{id}:
+    get:
+      summary: A mapping session
+      description: >
+        `phase` is starting, settling (the robot has to stand still), mapping or saving, and ends as
+        saved, failed or discarded. `map` names the map in the store once the session has made its
+        directory; `/maps/{map}/image` is its picture so far, redrawn at `progress.updated_at`.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: ok }
+        "404": { description: not found }
+    delete:
+      summary: End a mapping session without a map and remove what it built
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "202": { description: accepted; the session ends as discarded }
+        "409": { description: the session has ended }
+  /mapping/sessions/{id}/save:
+    post:
+      summary: Stop a mapping session and save its map
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "202": { description: accepted; the session ends as saved or failed }
+        "409": { description: the session is still starting, or has ended }
+  /mapping/sessions/{id}/events:
+    get:
+      summary: SSE stream of a mapping session (single-use ticket via ?ticket=)
+      description: >
+        A `session` event with the session as it is and at every change, then an `end` event with
+        how it ended.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: text/event-stream
+          content:
+            text/event-stream: {}
   /runs:
     get:
       summary: Currently running + recent finished runs
@@ -383,7 +466,7 @@ paths:
                   description: Omit to leave RMW_IMPLEMENTATION as the daemon's environment has it, or ROS's default.
       responses:
         "202": { description: accepted }
-        "409": { description: another recipe already running, or plugins are being installed, updated or removed }
+        "409": { description: another recipe already running, the robot is mapping, or plugins are being installed, updated or removed }
   /runs/{id}:
     get:
       summary: Status of a single run

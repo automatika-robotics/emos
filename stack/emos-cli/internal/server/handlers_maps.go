@@ -97,7 +97,12 @@ func (s *Server) handleMapsList(w http.ResponseWriter, r *http.Request) {
 // mapStore resolves the installed robot's map store, answering the request
 // itself when there is none. The answer says why, for the page to show.
 func (s *Server) mapStore(w http.ResponseWriter) (*mapping.Declaration, bool) {
-	decl, err := mapping.Resolve(config.LoadConfig())
+	return mapStoreOf(w, config.LoadConfig())
+}
+
+// mapStoreOf is mapStore for a config already loaded.
+func mapStoreOf(w http.ResponseWriter, cfg *config.EMOSConfig) (*mapping.Declaration, bool) {
+	decl, err := mapping.Resolve(cfg)
 	switch {
 	case errors.Is(err, mapping.ErrNoPlugin):
 		writeErr(w, http.StatusNotFound, codeNotFound,

@@ -319,7 +319,7 @@ paths:
           schema: { type: string }
       responses:
         "204": { description: deleted }
-        "409": { description: it is the active map }
+        "409": { description: it is the active map, or a mapping session is building it }
         "501": { description: this robot's maps are managed by its own software }
   /maps/{name}/image:
     get:
@@ -399,6 +399,7 @@ paths:
         `phase` is starting, settling (the robot has to stand still), mapping or saving, and ends as
         saved, failed or discarded. `map` names the map in the store once the session has made its
         directory; `/maps/{map}/image` is its picture so far, redrawn at `progress.updated_at`.
+        A failed session says why in `error`, and what to check in `hint` when there is something.
       parameters:
         - in: path
           name: id

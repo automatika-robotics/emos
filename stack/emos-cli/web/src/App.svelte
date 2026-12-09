@@ -15,6 +15,8 @@
   import RecipeDetail from '$routes/RecipeDetail.svelte';
   import Maps from '$routes/Maps.svelte';
   import MapDetail from '$routes/MapDetail.svelte';
+  import MapNew from '$routes/MapNew.svelte';
+  import MapSession from '$routes/MapSession.svelte';
   import Plugins from '$routes/Plugins.svelte';
   import Runs from '$routes/Runs.svelte';
   import RunDetail from '$routes/RunDetail.svelte';
@@ -29,6 +31,8 @@
     '/catalog/:name': CatalogRecipe,
     '/maps': Maps,
     '/maps/:name': MapDetail,
+    '/mapping/new': MapNew,
+    '/mapping/:id': MapSession,
     '/plugins': Plugins,
     '/runs': Runs,
     '/runs/:id': RunDetail,

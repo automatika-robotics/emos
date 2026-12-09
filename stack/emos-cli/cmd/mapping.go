@@ -675,8 +675,7 @@ func explainSession(err error, logFile string) error {
 		return err
 	case errors.Is(err, mapping.ErrNoMapBuilt):
 		ui.Error("The mapping backend produced no map.")
-		ui.Faint("It received no LiDAR frames, or failed before the session ended. " +
-			"Check that the LiDAR and IMU are publishing.")
+		ui.Faint(mapping.NoMapAdvice)
 	case errors.Is(err, mapping.ErrStopTimedOut):
 		ui.Error("The mapping session did not stop in time, so it was killed.")
 	case errors.As(err, &exited):

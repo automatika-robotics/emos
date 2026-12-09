@@ -16,6 +16,8 @@ export type SSEHandler = {
   onLog?: (line: string) => void;
   onStatus?: (data: unknown) => void;
   onEnd?: (data: unknown) => void;
+  /** Any other named events, each handed its data parsed as JSON. */
+  on?: Record<string, (data: unknown) => void>;
   onOpen?: () => void;
   onError?: (err: Event) => void;
 };
@@ -78,6 +80,15 @@ export function openSSE(path: string, handler: SSEHandler): () => void {
         handler.onStatus?.((ev as MessageEvent).data);
       }
     });
+    for (const [name, handle] of Object.entries(handler.on ?? {})) {
+      es.addEventListener(name, (ev) => {
+        try {
+          handle(JSON.parse((ev as MessageEvent).data));
+        } catch {
+          /* not JSON: nothing this handler can read */
+        }
+      });
+    }
     es.addEventListener('end', (ev) => {
       try {
         handler.onEnd?.(JSON.parse((ev as MessageEvent).data));

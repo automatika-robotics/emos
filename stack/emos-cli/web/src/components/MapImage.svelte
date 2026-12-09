@@ -4,7 +4,8 @@
 
   // A map's picture. An <img> cannot carry the token, so the picture is
   // fetched and shown from a blob. `version` is anything that changes when the
-  // map does, so a changed map is fetched again.
+  // map does, so a changed map is fetched again. A picture that cannot be
+  // fetched again stays as it was.
   let { name, version = '', alt = '' }: { name: string; version?: string; alt?: string } = $props();
 
   let url = $state('');
@@ -23,7 +24,7 @@
         url = made;
       })
       .catch(() => {
-        if (!stale) missing = true;
+        if (!stale && !url) missing = true;
       });
     return () => {
       stale = true;

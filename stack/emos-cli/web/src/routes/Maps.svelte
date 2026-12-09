@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { Map as MapIcon, Upload, RefreshCw, Loader2 } from 'lucide-svelte';
-  import { useMaps, useUseMap, useDeleteMap, useImportMap } from '$lib/queries';
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { ArrowUpRight, Map as MapIcon, Plus, Radar, Upload, RefreshCw, Loader2 } from 'lucide-svelte';
+  import { link } from '$lib/router';
+  import { keys, useMaps, useMapSessions, useUseMap, useDeleteMap, useImportMap } from '$lib/queries';
   import { ApiException, type MapInfo } from '$lib/api';
   import { confirmDelete, downloadMap, reportMapError } from '$lib/maps';
+  import { PHASE_LABEL, runningSession } from '$lib/mapping';
+  import { relTime } from '$lib/time';
   import Empty from '$components/Empty.svelte';
   import MapCard from '$components/MapCard.svelte';
 
@@ -10,14 +14,25 @@
   const use = useUseMap();
   const remove = useDeleteMap();
   const importMap = useImportMap();
+  const sessions = useMapSessions();
+  const qc = useQueryClient();
 
   let picker: HTMLInputElement | undefined = $state();
 
-  let list = $derived($maps.data?.maps ?? []);
+  let mapping = $derived(runningSession($sessions.data));
+  // The map being built is shown by its session, not as a map without a grid.
+  let list = $derived(($maps.data?.maps ?? []).filter((m) => m.name !== mapping?.map));
   let manage = $derived($maps.data?.manage ?? false);
   let busy = $derived($use.isPending || $remove.isPending || $importMap.isPending);
   // A robot with no map store says why in the answer itself.
   let noStore = $derived($maps.error instanceof ApiException && $maps.error.status === 404);
+
+  // A session that ended has left a map, or taken one away.
+  let wasMapping = false;
+  $effect(() => {
+    if (wasMapping && !mapping) qc.invalidateQueries({ queryKey: keys.maps });
+    wasMapping = !!mapping;
+  });
 
   async function setActive(m: MapInfo) {
     try {
@@ -63,6 +78,9 @@
       <h2 class="text-2xl font-semibold tracking-tight">Maps</h2>
     </div>
     <div class="flex items-center gap-2">
+      {#if manage && !mapping}
+        <a class="btn btn-primary" use:link href="/mapping/new"><Plus size={14} /> New map</a>
+      {/if}
       {#if manage}
         <input
           bind:this={picker}
@@ -95,6 +113,26 @@
     <strong>active</strong> map when they start.
   </p>
 
+  {#if mapping}
+    <a
+      use:link
+      href={'/mapping/' + mapping.id}
+      class="surface p-5 flex items-center gap-4 group transition hover:-translate-y-0.5"
+    >
+      <div class="rounded-xl p-3 bg-emos-surface-2 text-emos-accent">
+        <Radar size={18} />
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="text-xs text-emos-text-3 uppercase tracking-wider">Mapping now</div>
+        <div class="text-base font-medium truncate font-mono">{mapping.name}</div>
+        <div class="text-xs text-emos-text-3">
+          {PHASE_LABEL[mapping.phase]} · started {relTime(mapping.started_at)}
+        </div>
+      </div>
+      <ArrowUpRight class="text-emos-text-3 group-hover:text-emos-text transition" />
+    </a>
+  {/if}
+
   {#if $maps.isLoading}
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
       {#each Array(3) as _, i (i)}
@@ -122,11 +160,13 @@
           <MapCard map={m} {manage} {busy} onUse={setActive} onDownload={download} onDelete={del} />
         {/each}
       </div>
-    {:else}
+    {:else if !mapping}
       <Empty
         icon={MapIcon}
         title="No maps yet"
-        description="Build one by running 'emos map new' in a terminal on the robot."
+        description={manage
+          ? 'Build one with New map, or import one.'
+          : "Build one by running 'emos map new' in a terminal on the robot."}
       />
     {/if}
   {/if}

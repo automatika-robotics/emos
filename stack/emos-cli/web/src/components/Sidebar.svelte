@@ -7,18 +7,19 @@
   const info = useInfo();
   const license = useLicense();
 
-  const items = [
+  // `also` is a second route that belongs to the item.
+  const items: { href: string; label: string; icon: typeof MapIcon; also?: string }[] = [
     { href: '/', label: 'Console', icon: LayoutDashboard },
     { href: '/recipes', label: 'Recipes', icon: BookMarked },
-    { href: '/maps', label: 'Maps', icon: MapIcon },
+    { href: '/maps', label: 'Maps', icon: MapIcon, also: '/mapping' },
     { href: '/plugins', label: 'Plugins', icon: Plug },
     { href: '/runs', label: 'Runs', icon: Activity },
     { href: '/system', label: 'System', icon: Cpu },
   ];
 
-  function isActive(href: string): boolean {
+  function isActive(href: string, also?: string): boolean {
     if (href === '/') return $route === '/' || $route === '';
-    return $route.startsWith(href);
+    return $route.startsWith(href) || (!!also && $route.startsWith(also));
   }
 </script>
 
@@ -38,7 +39,7 @@
         use:link
         href={item.href}
         title={item.label}
-        class:active={isActive(item.href)}
+        class:active={isActive(item.href, item.also)}
         class="flex items-center justify-center md:justify-start gap-3 px-2 md:px-3 py-2 rounded-lg text-sm text-emos-text-2 hover:text-emos-text hover:bg-emos-surface-2/60 transition"
       >
         <item.icon size={18} class="opacity-80" />

@@ -88,6 +88,10 @@ var ErrNeedsHostInstall = errors.New("EMOS cannot build maps itself in a contain
 // no map.
 var ErrNoMapBuilt = errors.New("the mapping backend produced no map")
 
+// NoMapAdvice is what the operator can check after ErrNoMapBuilt.
+const NoMapAdvice = "It received no LiDAR frames, or failed before the session ended. " +
+	"Check that the LiDAR and IMU are publishing."
+
 // ErrSessionExited is returned when the session ended without a map for any
 // other reason. Its output says why.
 type ErrSessionExited struct{ Code int }

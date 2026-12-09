@@ -205,6 +205,34 @@ export interface MapDetail extends MapInfo {
   archive_bytes?: number; // size of the files a download packs
 }
 
+// A mapping session is starting, then settling (the robot has to stand still),
+// then mapping, then saving. It ends as saved, failed or discarded.
+export type MapSessionPhase =
+  | 'starting'
+  | 'settling'
+  | 'mapping'
+  | 'saving'
+  | 'saved'
+  | 'failed'
+  | 'discarded';
+
+// MapSession is a mapping session EMOS runs itself, started from the dashboard.
+export interface MapSession {
+  id: string;
+  name: string;
+  environment: string;
+  phase: MapSessionPhase;
+  tracking: boolean;    // the mapping backend tracks the robot
+  warnings: string[];   // for the operator, oldest first
+  started_at: string;
+  ended_at?: string;
+  map?: string;         // the map in the store, once the session has made it
+  progress?: { points: number; updated_at: string }; // updated_at: the picture was redrawn
+  error?: string;
+  hint?: string;        // what to check about the error
+  log_path: string;
+}
+
 export type RunStatus = 'preparing' | 'running' | 'finished' | 'failed' | 'canceled';
 
 export interface Run {
@@ -344,6 +372,16 @@ export const api = {
     const { ticket } = await api.authSSETicket();
     return `${API_BASE}/maps/${encodeURIComponent(name)}/archive?ticket=${encodeURIComponent(ticket)}`;
   },
+
+  // The running session, if there is one, then the last one that ended.
+  mapSessions: () => request<MapSession[]>('/mapping/sessions'),
+  mapSessionStart: (body: { name: string; environment: string }) =>
+    request<MapSession>('/mapping/sessions', { method: 'POST', body: JSON.stringify(body) }),
+  mapSessionGet: (id: string) => request<MapSession>(`/mapping/sessions/${encodeURIComponent(id)}`),
+  mapSessionSave: (id: string) =>
+    request<MapSession>(`/mapping/sessions/${encodeURIComponent(id)}/save`, { method: 'POST' }),
+  mapSessionDiscard: (id: string) =>
+    request<MapSession>(`/mapping/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   runs: () => request<Run[]>('/runs'),
   runStart: (recipe: string, opts: { rmw?: string } = {}) =>

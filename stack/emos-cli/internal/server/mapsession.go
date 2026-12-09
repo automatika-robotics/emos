@@ -32,7 +32,9 @@ type MapSessionView struct {
 	Map      string           `json:"map,omitempty"`
 	Progress *MapProgressView `json:"progress,omitempty"`
 	Error    string           `json:"error,omitempty"`
-	LogPath  string           `json:"log_path"`
+	// Hint is what the operator can check about Error, when there is something.
+	Hint    string `json:"hint,omitempty"`
+	LogPath string `json:"log_path"`
 }
 
 // MapProgressView is how far the map being built has come.
@@ -66,6 +68,7 @@ type MapSession struct {
 	warnings []string
 	progress *mapping.Progress
 	err      string
+	hint     string
 	endedAt  time.Time
 	run      *mapping.NativeRun // nil until the environment is ready
 	discard  bool               // asked to be discarded
@@ -127,6 +130,7 @@ func (ms *MapSession) watch() (MapSessionView, <-chan struct{}) {
 		Warnings:    append([]string{}, ms.warnings...),
 		StartedAt:   ms.StartedAt,
 		Error:       ms.err,
+		Hint:        ms.hint,
 		LogPath:     ms.LogPath,
 	}
 	if ms.dir != "" {
@@ -166,6 +170,16 @@ func (ms *MapSession) follow(state mapping.RunState) {
 		ms.phase = string(state.Phase)
 		ms.dir, ms.tracking, ms.warnings = state.Dir, state.Tracking, state.Warnings
 	})
+}
+
+// building returns the name of the map the session is building, or "".
+func (ms *MapSession) building() string {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	if ms.dir == "" || !ms.endedAt.IsZero() {
+		return ""
+	}
+	return filepath.Base(ms.dir)
 }
 
 // save asks a session that is mapping to stop and save its map.
@@ -228,9 +242,9 @@ func (ms *MapSession) close() (discard bool) {
 }
 
 // finish records how the session ended.
-func (ms *MapSession) finish(phase, dir, problem string, state mapping.RunState) {
+func (ms *MapSession) finish(phase, dir, problem, hint string, state mapping.RunState) {
 	ms.update(func() {
-		ms.phase, ms.dir, ms.err = phase, dir, problem
+		ms.phase, ms.dir, ms.err, ms.hint = phase, dir, problem, hint
 		ms.tracking, ms.warnings = state.Tracking, state.Warnings
 		ms.endedAt = time.Now()
 	})

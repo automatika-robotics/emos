@@ -308,8 +308,31 @@ func TestAMappingSessionThatSavesNoMapFails(t *testing.T) {
 	started := startMapSession(t, s, officeIndoor)
 	waitForPhase(t, s, started.ID, "mapping")
 	sessionRequest(t, s, http.MethodPost, started.ID+"/save")
-	if failed := waitForSessionEnd(t, s, started.ID, "failed"); failed.Error != mapping.ErrNoMapBuilt.Error() {
-		t.Errorf("error = %q", failed.Error)
+	failed := waitForSessionEnd(t, s, started.ID, "failed")
+	if failed.Error != mapping.ErrNoMapBuilt.Error() || failed.Hint != mapping.NoMapAdvice {
+		t.Errorf("error = %q, hint = %q", failed.Error, failed.Hint)
+	}
+}
+
+func TestTheMapBeingBuiltCannotBeDeleted(t *testing.T) {
+	s, store := newMappingServer(t, "normal")
+	started := startMapSession(t, s, officeIndoor)
+	building := waitForPhase(t, s, started.ID, "mapping").Map
+
+	del := func() *httptest.ResponseRecorder {
+		return httpServe(t, s, httptest.NewRequest(http.MethodDelete, "/api/v1/maps/"+building, nil))
+	}
+	if rec := del(); rec.Code != http.StatusConflict {
+		t.Fatalf("deleting the map being built = %d, want 409: %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(filepath.Join(store, building)); err != nil {
+		t.Fatalf("the map being built: %v", err)
+	}
+
+	sessionRequest(t, s, http.MethodPost, started.ID+"/save")
+	waitForSessionEnd(t, s, started.ID, "saved")
+	if rec := del(); rec.Code != http.StatusNoContent {
+		t.Errorf("deleting the saved map = %d, want 204: %s", rec.Code, rec.Body)
 	}
 }
 

@@ -190,13 +190,16 @@ func (s *Server) runMapSession(ms *MapSession, cfg *config.EMOSConfig, decl *map
 // directory, whatever it had got to.
 func (s *Server) endMapSession(ms *MapSession, decl *mapping.Declaration, run *mapping.NativeRun, state mapping.RunState) {
 	discard := ms.close()
-	phase, dir, problem := string(state.Phase), state.Dir, ""
+	phase, dir, problem, hint := string(state.Phase), state.Dir, "", ""
 	if state.Err != nil {
 		problem = state.Err.Error()
 	}
+	if errors.Is(state.Err, mapping.ErrNoMapBuilt) {
+		hint = mapping.NoMapAdvice
+	}
 	switch {
 	case discard:
-		phase, problem = mapPhaseDiscarded, ""
+		phase, problem, hint = mapPhaseDiscarded, "", ""
 		if dir == "" {
 			break
 		}
@@ -211,7 +214,7 @@ func (s *Server) endMapSession(ms *MapSession, decl *mapping.Declaration, run *m
 			s.log.Warn("mapping: the session's log was not kept with the map", "err", err)
 		}
 	}
-	ms.finish(phase, dir, problem, state)
+	ms.finish(phase, dir, problem, hint, state)
 	s.log.Info("mapping session ended", "id", ms.ID, "name", ms.Name, "phase", phase)
 }
 

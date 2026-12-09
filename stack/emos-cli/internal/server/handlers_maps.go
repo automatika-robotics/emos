@@ -251,6 +251,11 @@ func (s *Server) handleMapDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if ms := s.mapSessions.active(); ms != nil && ms.building() == m.Name {
+		writeErr(w, http.StatusConflict, codeConflict,
+			m.Name+" is being built. Discard the mapping session to remove it.")
+		return
+	}
 	if err := decl.Remove(m.Name, nil); err != nil {
 		writeMapErr(w, err)
 		return

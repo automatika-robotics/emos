@@ -2,7 +2,7 @@
 // (e.g. after a recipe pull finishes) one-liner-clean from any component.
 
 import { createQuery, createMutation, useQueryClient, type CreateQueryResult } from '@tanstack/svelte-query';
-import { api, ApiException } from './api';
+import { api, ApiException, type MapSession } from './api';
 import { isPluginJob, startedPluginJobs } from './pluginJobs';
 
 export const keys = {
@@ -20,6 +20,8 @@ export const keys = {
   pluginsInstalled: ['plugins', 'installed'] as const,
   maps: ['maps'] as const,
   map: (name: string) => ['maps', name] as const,
+  mapSessions: ['mapping', 'sessions'] as const,
+  mapSession: (id: string) => ['mapping', 'sessions', id] as const,
   runs: ['runs'] as const,
   run: (id: string) => ['runs', id] as const,
   jobs: ['jobs'] as const,
@@ -122,6 +124,27 @@ export const useMap = (name: string) =>
     retry: retryUnlessRefused,
     enabled: !!name,
   });
+
+// Polled, so a session started from another browser shows up.
+export const useMapSessions = () =>
+  createQuery({ queryKey: keys.mapSessions, queryFn: api.mapSessions, refetchInterval: 5000 });
+
+// A session that has ended no longer changes, so an answer that was under way
+// when it ended never undoes its end.
+export const settled = (old: MapSession | undefined, fresh: MapSession): MapSession =>
+  old?.ended_at ? old : fresh;
+
+// The session page keeps this current from the session's event stream.
+export function useMapSession(id: string) {
+  const qc = useQueryClient();
+  return createQuery({
+    queryKey: keys.mapSession(id),
+    queryFn: async () =>
+      settled(qc.getQueryData<MapSession>(keys.mapSession(id)), await api.mapSessionGet(id)),
+    retry: retryUnlessRefused,
+    enabled: !!id,
+  });
+}
 
 export const useRuns = () =>
   createQuery({ queryKey: keys.runs, queryFn: api.runs, refetchInterval: 3000 });
@@ -246,6 +269,24 @@ export function useImportMap() {
     mutationFn: (archive: File) => api.mapImport(archive),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.maps }),
   });
+}
+
+export function useStartMapSession() {
+  const qc = useQueryClient();
+  return createMutation({
+    mutationFn: (vars: { name: string; environment: string }) => api.mapSessionStart(vars),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.mapSessions }),
+  });
+}
+
+// Save and discard answer 202 with the session as it is: the session's event
+// stream says when it has ended.
+export function useSaveMapSession() {
+  return createMutation({ mutationFn: (id: string) => api.mapSessionSave(id) });
+}
+
+export function useDiscardMapSession() {
+  return createMutation({ mutationFn: (id: string) => api.mapSessionDiscard(id) });
 }
 
 export type Query<T> = CreateQueryResult<T, Error>;

@@ -243,9 +243,13 @@ func selfUpdateCLI() (bool, error) {
 
 	// Replace binary (may need sudo)
 	if err := os.Rename(tmpFile.Name(), selfPath); err != nil {
-		// Rename failed (cross-device or permissions), try sudo cp
-		cpCmd := exec.Command("sudo", "cp", tmpFile.Name(), selfPath)
-		if err := cpCmd.Run(); err != nil {
+		// Rename failed (cross-device or permissions), root writes the new one 
+		// beside it and moves it over.
+		replace := exec.Command("sudo", "sh", "-c",
+			`install -m 0755 "$1" "$2.new" && mv -f "$2.new" "$2" || { rm -f "$2.new"; exit 1; }`,
+			"sh", tmpFile.Name(), selfPath)
+		replace.Stderr = os.Stderr
+		if err := replace.Run(); err != nil {
 			return false, fmt.Errorf("failed to replace binary (try running with sudo): %w", err)
 		}
 	}

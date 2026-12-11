@@ -311,6 +311,9 @@ type recorder struct {
 	failFor string // argv[1] (after sudo) that should fail
 }
 
+// on is the Runner that hands d's rendered commands to the recorder.
+func (r *recorder) on(d *Declaration) Runner { return d.direct(r.run) }
+
 func (r *recorder) run(argv []string) error {
 	r.ran = append(r.ran, argv)
 	verb := argv
@@ -359,7 +362,7 @@ func TestSessionIdentifiesTheMapTheVendorNamed(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "occ_grid.yaml"), []byte("image: x\n"), 0o644)
 	}}
 
-	s, err := d.StartVendor("warehouse", rec.run)
+	s, err := d.StartVendor("warehouse", "", rec.on(d))
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -398,7 +401,7 @@ func TestSessionRetriesStopUntilTheMapAppears(t *testing.T) {
 		os.MkdirAll(filepath.Join(store, "late-20260912-143002"), 0o755)
 	}
 
-	s, err := d.StartVendor("late", rec.run)
+	s, err := d.StartVendor("late", "", rec.on(d))
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -420,7 +423,7 @@ func TestSessionReportsWhenNoMapEverAppears(t *testing.T) {
 	d := sessionDecl(store)
 	rec := &recorder{}
 
-	s, err := d.StartVendor("doomed", rec.run)
+	s, err := d.StartVendor("doomed", "", rec.on(d))
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -436,7 +439,7 @@ func TestSessionIgnoresMapsThatExistedBefore(t *testing.T) {
 	d := sessionDecl(store)
 	rec := &recorder{}
 
-	s, err := d.StartVendor("new", rec.run)
+	s, err := d.StartVendor("new", "", rec.on(d))
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -450,7 +453,7 @@ func TestStartVendorNeedsAStopCommand(t *testing.T) {
 	d := sessionDecl(buildStore(t, nil, "", false))
 	d.Vendor.Stop = nil
 	rec := &recorder{}
-	if _, err := d.StartVendor("x", rec.run); err == nil {
+	if _, err := d.StartVendor("x", "", rec.on(d)); err == nil {
 		t.Error("a declaration without stop must not start")
 	}
 	if len(rec.ran) != 0 {
@@ -462,14 +465,14 @@ func TestStartVendorRejectsNamesThatReadAsOptionsOrPaths(t *testing.T) {
 	d := sessionDecl(buildStore(t, nil, "", false))
 	for _, name := range []string{"", "--force", "../etc", "a/b", "-n"} {
 		rec := &recorder{}
-		if _, err := d.StartVendor(name, rec.run); err == nil {
+		if _, err := d.StartVendor(name, "", rec.on(d)); err == nil {
 			t.Errorf("name %q should be refused", name)
 		}
 		if len(rec.ran) != 0 {
 			t.Errorf("name %q: nothing should run, ran %v", name, rec.ran)
 		}
 	}
-	if _, err := d.StartVendor("warehouse_2.b-1", (&recorder{}).run); err != nil {
+	if _, err := d.StartVendor("warehouse_2.b-1", "", (&recorder{}).on(d)); err != nil {
 		t.Errorf("an ordinary name should start: %v", err)
 	}
 }
@@ -482,7 +485,7 @@ func TestStopGivesUpWhenInterrupted(t *testing.T) {
 	rec := &recorder{}
 	rec.onStop = func() { calls++ }
 
-	s, err := d.StartVendor("interrupted", rec.run)
+	s, err := d.StartVendor("interrupted", "", rec.on(d))
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -508,7 +511,7 @@ func TestStopIssuedOnceWhenNoRetriesDeclared(t *testing.T) {
 	rec := &recorder{}
 	rec.onStop = func() { calls++ }
 
-	s, err := d.StartVendor("once", rec.run)
+	s, err := d.StartVendor("once", "", rec.on(d))
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -520,6 +523,78 @@ func TestStopIssuedOnceWhenNoRetriesDeclared(t *testing.T) {
 	}
 }
 
+func TestVendorDeclarationDecodesItsEnvironments(t *testing.T) {
+	var d Declaration
+	raw := `{"kind": "vendor", "start": ["tool", "start", "{name}"], "stop": ["tool", "stop"],
+		"environments": {"indoor": ["-i"], "outdoor": ["-o"]}}`
+	if err := json.Unmarshal([]byte(raw), &d); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got := d.Vendor.Environments["outdoor"]; !equal(got, []string{"-o"}) {
+		t.Errorf("outdoor arguments = %v", got)
+	}
+}
+
+func TestEnvironmentChoicesFollowTheDeclaration(t *testing.T) {
+	d := sessionDecl(t.TempDir())
+	if got := d.EnvironmentChoices(); len(got) != 0 {
+		t.Errorf("a tool with no such setting offers %v", got)
+	}
+	d.Vendor.Environments = map[string][]string{"outdoor": {"-o"}, "indoor": {"-i"}}
+	if got := d.EnvironmentChoices(); !equal(got, []string{"indoor", "outdoor"}) {
+		t.Errorf("choices = %v, want them in the order of Environments", got)
+	}
+	d.Vendor.Environments = map[string][]string{"outdoor": {"-o"}}
+	if got := d.EnvironmentChoices(); !equal(got, []string{"outdoor"}) {
+		t.Errorf("choices = %v", got)
+	}
+	native := &Declaration{Kind: KindNative, Native: &Native{}}
+	if got := native.EnvironmentChoices(); !equal(got, Environments) {
+		t.Errorf("native choices = %v", got)
+	}
+}
+
+func TestStartAddsTheEnvironmentArguments(t *testing.T) {
+	d := sessionDecl(t.TempDir())
+	d.Vendor.Environments = map[string][]string{"indoor": {"-i"}, "outdoor": {"-o"}}
+	rec := &recorder{}
+	s, err := d.StartVendor("yard", "outdoor", rec.on(d))
+	if err != nil {
+		t.Fatalf("StartVendor: %v", err)
+	}
+	want := []string{"sudo", "drmap", "mapping", "-b", "-n", "yard", "-o"}
+	if !equal(rec.ran[0], want) {
+		t.Errorf("start ran %v, want %v", rec.ran[0], want)
+	}
+	if got := s.StopCommand(); got != "sudo drmap stop_mapping" {
+		t.Errorf("StopCommand = %q", got)
+	}
+
+	// No environment leaves the tool's own default.
+	rec = &recorder{}
+	if _, err := d.StartVendor("hall", "", rec.on(d)); err != nil {
+		t.Fatalf("StartVendor: %v", err)
+	}
+	if want := []string{"sudo", "drmap", "mapping", "-b", "-n", "hall"}; !equal(rec.ran[0], want) {
+		t.Errorf("start ran %v, want %v", rec.ran[0], want)
+	}
+}
+
+func TestStartRefusesAnEnvironmentTheRobotDoesNotDeclare(t *testing.T) {
+	d := sessionDecl(t.TempDir())
+	rec := &recorder{}
+	if _, err := d.StartVendor("yard", "outdoor", rec.on(d)); err == nil {
+		t.Error("a tool with no environment setting should refuse one")
+	}
+	d.Vendor.Environments = map[string][]string{"indoor": {"-i"}, "outdoor": {"-o"}}
+	if _, err := d.StartVendor("yard", "garden", rec.on(d)); err == nil {
+		t.Error("an environment the plugin does not declare should be refused")
+	}
+	if len(rec.ran) != 0 {
+		t.Errorf("nothing should have run, got %v", rec.ran)
+	}
+}
+
 func TestRemoveRefusesTheActiveMap(t *testing.T) {
 	// Deleting the active map would leave localization with nothing to
 	// localize against, and the vendor's docs warn against touching it.
@@ -528,7 +603,7 @@ func TestRemoveRefusesTheActiveMap(t *testing.T) {
 	d := vendorDecl(store)
 	rec := &recorder{}
 
-	err := d.Remove("keep-20260101-100000", rec.run)
+	err := d.Remove("keep-20260101-100000", rec.on(d))
 	var active *ErrMapIsActive
 	if !errors.As(err, &active) {
 		t.Fatalf("want ErrMapIsActive, got %v", err)
@@ -546,7 +621,7 @@ func TestRemoveRefusesAnUnknownMap(t *testing.T) {
 	d := vendorDecl(store)
 	rec := &recorder{}
 	var missing *ErrNoSuchMap
-	if err := d.Remove("typo", rec.run); !errors.As(err, &missing) {
+	if err := d.Remove("typo", rec.on(d)); !errors.As(err, &missing) {
 		t.Fatalf("want ErrNoSuchMap, got %v", err)
 	}
 	if len(rec.ran) != 0 {
@@ -561,7 +636,7 @@ func TestRemoveUsesThePathFromTheStoreNotTheCaller(t *testing.T) {
 	d := vendorDecl(store)
 	d.Vendor.RequiresRoot = true
 	rec := &recorder{after: deletes(filepath.Join(store, "gone-20260102-100000"))}
-	if err := d.Remove("gone-20260102-100000", rec.run); err != nil {
+	if err := d.Remove("gone-20260102-100000", rec.on(d)); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if len(rec.ran) != 1 {
@@ -582,7 +657,7 @@ func TestRemovePrefersADeclaredCommand(t *testing.T) {
 	d.Vendor.RequiresRoot = true
 	d.Vendor.Remove = []string{"sudo", "vendortool", "delete", "{name}"}
 	rec := &recorder{after: deletes(filepath.Join(store, "gone-20260102-100000"))}
-	if err := d.Remove("gone-20260102-100000", rec.run); err != nil {
+	if err := d.Remove("gone-20260102-100000", rec.on(d)); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if rec.ran[0][1] != "vendortool" {
@@ -600,7 +675,7 @@ func TestRemoveWithoutRootDeletesDirectly(t *testing.T) {
 	d := vendorDecl(store)
 	d.Vendor.RequiresRoot = false
 	rec := &recorder{}
-	if err := d.Remove("gone-20260102-100000", rec.run); err != nil {
+	if err := d.Remove("gone-20260102-100000", rec.on(d)); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if len(rec.ran) != 0 {
@@ -619,7 +694,7 @@ func TestExportRefusesANonActiveMapWhenTheToolTakesNoName(t *testing.T) {
 	d := vendorDecl(store)
 	d.Vendor.Export = []string{"drmap", "pack"}
 	rec := &recorder{}
-	if _, err := d.Export("b-20260102-100000", "", false, rec.run); err == nil {
+	if _, err := d.Export("b-20260102-100000", "", false, rec.on(d)); err == nil {
 		t.Error("exporting a non-active map should be refused, not silently wrong")
 	}
 	if len(rec.ran) != 0 {
@@ -642,7 +717,7 @@ func TestExportReportsTheArchiveThatAppeared(t *testing.T) {
 	}
 
 	dest := t.TempDir()
-	archive, err := d.Export("a-20260101-100000", dest, false, rec.run)
+	archive, err := d.Export("a-20260101-100000", dest, false, rec.on(d))
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -665,7 +740,7 @@ func TestExportRunsTheDeclaredCommandAsIs(t *testing.T) {
 	d.Vendor.RequiresRoot = true
 	d.Vendor.Export = []string{"drmap", "pack"}
 	rec := &recorder{}
-	if _, err := d.Export("a-20260101-100000", "", false, rec.run); err != nil {
+	if _, err := d.Export("a-20260101-100000", "", false, rec.on(d)); err != nil {
 		t.Fatalf("Export: %v", err)
 	}
 	if !equal(rec.ran[0], d.Vendor.Export) {
@@ -678,11 +753,73 @@ func TestExportAnyMapWhenTheToolTakesAPath(t *testing.T) {
 	d := vendorDecl(store)
 	d.Vendor.Export = []string{"drmap", "pack", "{path}"}
 	rec := &recorder{}
-	if _, err := d.Export("b", "", false, rec.run); err != nil {
+	if _, err := d.Export("b", "", false, rec.on(d)); err != nil {
 		t.Fatalf("a tool that is told which map to pack can export a non-active one: %v", err)
 	}
 	if got := rec.ran[0][2]; got != filepath.Join(store, "b") {
 		t.Errorf("export got %q", got)
+	}
+}
+
+// packsInto stands in for a tool that writes name into the directory it is
+// told, which is its argument after -d.
+func packsInto(rec *recorder, name string) func() {
+	return func() {
+		argv := rec.ran[len(rec.ran)-1]
+		for i, token := range argv[:len(argv)-1] {
+			if token == "-d" {
+				os.WriteFile(filepath.Join(argv[i+1], name), []byte("y"), 0o644)
+			}
+		}
+	}
+}
+
+func TestExportTellsTheToolWhereToWrite(t *testing.T) {
+	store := buildStore(t, []string{"a", "b"}, "a", true)
+	d := vendorDecl(store)
+	d.Vendor.Export = []string{"drmap", "pack", "-d", "{dest}", "{path}"}
+	d.Vendor.ExportDir = "/nowhere" // not used by a tool that takes {dest}
+	rec := &recorder{}
+	rec.after = packsInto(rec, "b.zip")
+
+	dest := filepath.Join(t.TempDir(), "archives") // made when missing
+	archive, err := d.Export("b", dest, false, rec.on(d))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if archive != filepath.Join(dest, "b.zip") {
+		t.Errorf("archive = %q, want it in %q", archive, dest)
+	}
+	want := []string{"drmap", "pack", "-d", dest, filepath.Join(store, "b")}
+	if !equal(rec.ran[0], want) {
+		t.Errorf("export ran %v, want %v", rec.ran[0], want)
+	}
+	if entries, _ := os.ReadDir(dest); len(entries) != 1 {
+		t.Errorf("only the archive should be in the destination, got %d entries", len(entries))
+	}
+}
+
+func TestExportNamesAnArchiveTheToolReplaced(t *testing.T) {
+	// A tool told where to write decides what happens to an archive of the
+	// same name. One it replaced is still the archive of this export.
+	store := buildStore(t, []string{"a"}, "a", true)
+	d := vendorDecl(store)
+	d.Vendor.Export = []string{"drmap", "pack", "-d", "{dest}", "{path}"}
+	rec := &recorder{}
+	rec.after = packsInto(rec, "a.zip")
+
+	dest := t.TempDir()
+	os.WriteFile(filepath.Join(dest, "a.zip"), []byte("an older export"), 0o644)
+	os.WriteFile(filepath.Join(dest, "other.zip"), []byte("untouched"), 0o644)
+	archive, err := d.Export("a", dest, false, rec.on(d))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if archive != filepath.Join(dest, "a.zip") {
+		t.Errorf("archive = %q, want the one the tool wrote again", archive)
+	}
+	if got, _ := os.ReadFile(archive); string(got) != "y" {
+		t.Errorf("archive holds %q, want what the tool wrote", got)
 	}
 }
 
@@ -698,7 +835,7 @@ func TestExportNeverOverwritesAnArchive(t *testing.T) {
 		os.WriteFile(filepath.Join(out, "map.zip"), []byte("new"), 0o644)
 	}}
 
-	archive, err := d.Export("a", dest, false, rec.run)
+	archive, err := d.Export("a", dest, false, rec.on(d))
 	if err == nil {
 		t.Fatal("an archive of the same name in dest must not be replaced")
 	}
@@ -719,7 +856,7 @@ func TestExportIgnoresDirectoriesInTheExportDir(t *testing.T) {
 	rec := &recorder{after: func() {
 		os.MkdirAll(filepath.Join(out, "unrelated"), 0o755)
 	}}
-	archive, err := d.Export("a", "", false, rec.run)
+	archive, err := d.Export("a", "", false, rec.on(d))
 	if err != nil || archive != "" {
 		t.Errorf("Export = %q, %v; a new directory is not an archive", archive, err)
 	}
@@ -745,7 +882,7 @@ func TestRemoveReportsAMapTheCommandLeftBehind(t *testing.T) {
 	d := vendorDecl(store)
 	d.Vendor.RequiresRoot = true
 	d.Vendor.Remove = []string{"vendortool", "delete", "{name}"}
-	if err := d.Remove("stubborn", (&recorder{}).run); err == nil {
+	if err := d.Remove("stubborn", (&recorder{}).on(d)); err == nil {
 		t.Error("a clean exit with the map still in the store must not report success")
 	}
 }
@@ -766,7 +903,7 @@ func TestImportRunsWithTheAbsoluteArchivePathAndReportsTheNewMap(t *testing.T) {
 	rec := &recorder{after: func() {
 		os.MkdirAll(filepath.Join(store, "yard-20260912-143002"), 0o755)
 	}}
-	built, err := d.Import(archive, "", rec.run)
+	built, err := d.Import(archive, "", rec.on(d))
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -791,7 +928,7 @@ func TestImportFindsABareNameAmongExportedArchives(t *testing.T) {
 	rec := &recorder{after: func() {
 		os.MkdirAll(filepath.Join(store, "yard"), 0o755)
 	}}
-	if _, err := d.Import("yard.zip", archives, rec.run); err != nil {
+	if _, err := d.Import("yard.zip", archives, rec.on(d)); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
 	if got := rec.ran[0][3]; got != filepath.Join(archives, "yard.zip") {
@@ -802,7 +939,7 @@ func TestImportFindsABareNameAmongExportedArchives(t *testing.T) {
 func TestImportRefusesAMissingArchiveBeforeRunningAnything(t *testing.T) {
 	d := importDecl(buildStore(t, nil, "", false))
 	rec := &recorder{}
-	_, err := d.Import("typo.zip", t.TempDir(), rec.run)
+	_, err := d.Import("typo.zip", t.TempDir(), rec.on(d))
 	var missing *ErrNoSuchArchive
 	if !errors.As(err, &missing) {
 		t.Fatalf("want ErrNoSuchArchive, got %v", err)
@@ -817,7 +954,7 @@ func TestImportReportsWhenNoMapAppears(t *testing.T) {
 	archive := filepath.Join(t.TempDir(), "yard.zip")
 	os.WriteFile(archive, []byte("zip"), 0o644)
 	// Unpacking over an existing map leaves nothing new to point at.
-	if _, err := importDecl(store).Import(archive, "", (&recorder{}).run); err == nil {
+	if _, err := importDecl(store).Import(archive, "", (&recorder{}).on(importDecl(store))); err == nil {
 		t.Error("an import that produced no new map must not report success")
 	}
 }
@@ -826,7 +963,7 @@ func TestImportNeedsADeclaredCommand(t *testing.T) {
 	d := vendorDecl(buildStore(t, nil, "", false))
 	archive := filepath.Join(t.TempDir(), "yard.zip")
 	os.WriteFile(archive, []byte("zip"), 0o644)
-	if _, err := d.Import(archive, "", (&recorder{}).run); err == nil {
+	if _, err := d.Import(archive, "", (&recorder{}).on(d)); err == nil {
 		t.Error("a plugin with no import verb should say so")
 	}
 }
@@ -852,7 +989,7 @@ func TestUseRunsApplyThenAfterApply(t *testing.T) {
 	store := buildStore(t, []string{"a", "b"}, "a", true)
 	d := useDecl(store)
 	rec := &recorder{after: func() { relink(t, store, "b") }}
-	if err := d.Use("b", rec.run); err != nil {
+	if err := d.Use("b", rec.on(d)); err != nil {
 		t.Fatalf("Use: %v", err)
 	}
 	if len(rec.ran) != 2 {
@@ -869,7 +1006,7 @@ func TestUseRunsApplyThenAfterApply(t *testing.T) {
 func TestUseReportsWhenTheActiveMapDidNotChange(t *testing.T) {
 	store := buildStore(t, []string{"a", "b"}, "a", true)
 	rec := &recorder{}
-	if err := useDecl(store).Use("b", rec.run); err == nil {
+	if err := useDecl(store).Use("b", rec.on(useDecl(store))); err == nil {
 		t.Error("a clean exit with the active link unchanged must not report success")
 	}
 	if len(rec.ran) != 1 {
@@ -880,7 +1017,7 @@ func TestUseReportsWhenTheActiveMapDidNotChange(t *testing.T) {
 func TestUseStopsWhenApplyFails(t *testing.T) {
 	store := buildStore(t, []string{"a", "b"}, "a", true)
 	rec := &recorder{failFor: "apply"}
-	if err := useDecl(store).Use("b", rec.run); err == nil {
+	if err := useDecl(store).Use("b", rec.on(useDecl(store))); err == nil {
 		t.Error("a failed apply must be reported")
 	}
 	if len(rec.ran) != 1 {
@@ -892,7 +1029,7 @@ func TestUseRefusesAnUnknownMap(t *testing.T) {
 	store := buildStore(t, []string{"a"}, "a", true)
 	rec := &recorder{}
 	var missing *ErrNoSuchMap
-	if err := useDecl(store).Use("typo", rec.run); !errors.As(err, &missing) {
+	if err := useDecl(store).Use("typo", rec.on(useDecl(store))); !errors.As(err, &missing) {
 		t.Fatalf("want ErrNoSuchMap, got %v", err)
 	}
 	if len(rec.ran) != 0 {
@@ -902,7 +1039,7 @@ func TestUseRefusesAnUnknownMap(t *testing.T) {
 
 func TestUseNeedsADeclaredCommand(t *testing.T) {
 	store := buildStore(t, []string{"a", "b"}, "a", true)
-	if err := vendorDecl(store).Use("b", (&recorder{}).run); err == nil {
+	if err := vendorDecl(store).Use("b", (&recorder{}).on(vendorDecl(store))); err == nil {
 		t.Error("a plugin with no apply verb should say so")
 	}
 }
@@ -914,7 +1051,7 @@ func TestUseGivesTheMapDirectoryToToolsThatTakeAPath(t *testing.T) {
 	d.Vendor.Apply = []string{"sudo", "drmap", "apply", "{path}"}
 	d.Vendor.AfterApply = []string{"vendortool", "reload", "--map={path}"}
 	rec := &recorder{after: func() { relink(t, store, "b") }}
-	if err := d.Use("b", rec.run); err != nil {
+	if err := d.Use("b", rec.on(d)); err != nil {
 		t.Fatalf("Use: %v", err)
 	}
 	dir := filepath.Join(store, "b")
@@ -932,7 +1069,7 @@ func TestRemoveGivesTheMapDirectoryToToolsThatTakeAPath(t *testing.T) {
 	d.Vendor.Remove = []string{"vendortool", "delete", "{path}"}
 	dir := filepath.Join(store, "gone")
 	rec := &recorder{after: deletes(dir)}
-	if err := d.Remove("gone", rec.run); err != nil {
+	if err := d.Remove("gone", rec.on(d)); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if got := rec.ran[0][2]; got != dir {

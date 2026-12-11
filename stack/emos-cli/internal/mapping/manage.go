@@ -51,20 +51,10 @@ func (d *Declaration) Remove(name string, run Runner) error {
 		return &ErrMapIsActive{Name: name}
 	}
 
-	var argv []string
-	switch {
-	case d.Kind == KindNative:
-		return os.RemoveAll(target.Path)
-	case len(d.Vendor.Remove) > 0:
-		argv = render(d.Vendor.Remove, mapVars(target))
-	case d.Vendor.RequiresRoot:
-		// No vendor delete command, and the store is owned by the robot's own
-		// software, so the CLI escalates on its own.
-		argv = []string{"sudo", "rm", "-rf", "--", target.Path}
-	default:
+	if d.Kind == KindNative || (len(d.Vendor.Remove) == 0 && !d.Vendor.RequiresRoot) {
 		return os.RemoveAll(target.Path)
 	}
-	if err := run(argv); err != nil {
+	if err := run(VerbRemove, mapValues(target)); err != nil {
 		return err
 	}
 	var missing *ErrNoSuchMap
@@ -95,7 +85,7 @@ func (d *Declaration) Use(name string, run Runner) error {
 		return err
 	}
 
-	if err := run(render(d.Vendor.Apply, mapVars(target))); err != nil {
+	if err := run(VerbApply, mapValues(target)); err != nil {
 		return fmt.Errorf("apply map: %w", err)
 	}
 	active, err := d.ActiveName()
@@ -109,7 +99,7 @@ func (d *Declaration) Use(name string, run Runner) error {
 		return fmt.Errorf("the apply ran but the active map is still %q", active)
 	}
 	if len(d.Vendor.AfterApply) > 0 {
-		if err := run(render(d.Vendor.AfterApply, mapVars(target))); err != nil {
+		if err := run(VerbAfterApply, mapValues(target)); err != nil {
 			return fmt.Errorf("%q is active, but the follow-up command failed: %w", target.Name, err)
 		}
 	}
@@ -123,7 +113,8 @@ func (d *Declaration) Use(name string, run Runner) error {
 // name that is not the active one is refused. Vendors also choose where the
 // archive lands so it is moved into dest, somewhere predictable and
 // provider-independent. Empty dest leaves it. When the move fails, the path
-// returned is where the archive still is.
+// returned is where the archive still is. A tool that takes `{dest}` writes
+// into dest itself.
 //
 // With debug, for a map EMOS built itself, the archive holds raw data and logs.
 func (d *Declaration) Export(name, dest string, debug bool, run Runner) (string, error) {
@@ -143,17 +134,32 @@ func (d *Declaration) Export(name, dest string, debug bool, run Runner) (string,
 	if err != nil {
 		return "", err
 	}
-	if !target.Active && !hasPlaceholder(d.Vendor.Export) {
+	export := strings.Join(d.Vendor.Export, " ")
+	namesMap := strings.Contains(export, "{name}") || strings.Contains(export, "{path}")
+	if !target.Active && !namesMap {
 		return "", fmt.Errorf(
 			"this robot can only export the active map, and %q is not it", name)
 	}
 
-	before := snapshotDir(d.Vendor.ExportDir)
-	if err := run(render(d.Vendor.Export, mapVars(target))); err != nil {
+	values, exportDir := mapValues(target), d.Vendor.ExportDir
+	direct := strings.Contains(export, "{dest}")
+	if direct {
+		if err := os.MkdirAll(dest, 0o755); err != nil {
+			return "", err
+		}
+		abs, err := filepath.Abs(dest)
+		if err != nil {
+			return "", err
+		}
+		values.Dest, exportDir = abs, abs
+	}
+
+	before := snapshotDir(exportDir)
+	if err := run(VerbExport, values); err != nil {
 		return "", err
 	}
-	archive := newestNew(d.Vendor.ExportDir, before)
-	if archive == "" || dest == "" {
+	archive := newestNew(exportDir, before, direct)
+	if archive == "" || dest == "" || direct {
 		return archive, nil
 	}
 	return relocate(archive, dest)
@@ -234,24 +240,15 @@ func (d *Declaration) ActiveName() (string, error) {
 	return "", nil
 }
 
-// mapVars are the substitutions for a command acting on a map in the store.
-func mapVars(m *Map) vars {
-	return vars{"name": m.Name, "path": m.Path}
+// mapValues are the values for a command acting on a map in the store.
+func mapValues(m *Map) Values {
+	return Values{Name: m.Name, Path: m.Path}
 }
 
-// hasPlaceholder reports whether a command names the map it acts on.
-func hasPlaceholder(argv []string) bool {
-	for _, token := range argv {
-		if strings.Contains(token, "{name}") || strings.Contains(token, "{path}") {
-			return true
-		}
-	}
-	return false
-}
-
-// snapshotDir records the entries in dir, so one appearing later can be named.
-func snapshotDir(dir string) map[string]bool {
-	seen := map[string]bool{}
+// snapshotDir records the entries in dir as they are, so one appearing later
+// can be named.
+func snapshotDir(dir string) map[string]os.FileInfo {
+	seen := map[string]os.FileInfo{}
 	if dir == "" {
 		return seen
 	}
@@ -260,15 +257,18 @@ func snapshotDir(dir string) map[string]bool {
 		return seen
 	}
 	for _, e := range entries {
-		seen[e.Name()] = true
+		info, _ := e.Info()
+		seen[e.Name()] = info
 	}
 	return seen
 }
 
 // newestNew returns the most recently modified file in dir that was not in
 // before, or "" when the directory is unknown or no file appeared. An archive
-// is a file, so directories are skipped.
-func newestNew(dir string, before map[string]bool) string {
+// is a file, so directories are skipped. With rewritten, a file written again
+// since before counts too, for a tool that replaces an archive of the same
+// name.
+func newestNew(dir string, before map[string]os.FileInfo, rewritten bool) string {
 	if dir == "" {
 		return ""
 	}
@@ -278,12 +278,18 @@ func newestNew(dir string, before map[string]bool) string {
 	}
 	best, bestPath := int64(-1), ""
 	for _, e := range entries {
-		if before[e.Name()] || e.IsDir() {
+		if e.IsDir() {
 			continue
 		}
 		info, err := e.Info()
 		if err != nil {
 			continue
+		}
+		if was, seen := before[e.Name()]; seen {
+			same := was != nil && was.ModTime().Equal(info.ModTime())
+			if !rewritten || same {
+				continue
+			}
 		}
 		if ts := info.ModTime().UnixNano(); ts > best {
 			best, bestPath = ts, filepath.Join(dir, e.Name())
@@ -320,7 +326,7 @@ func (d *Declaration) Import(archive, dest string, run Runner) (*Map, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := run(render(d.Vendor.Import, vars{"path": abs})); err != nil {
+	if err := run(VerbImport, Values{Path: abs}); err != nil {
 		return nil, fmt.Errorf("import map: %w", err)
 	}
 	if m := d.appeared(before); m != nil {

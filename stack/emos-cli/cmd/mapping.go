@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -47,8 +48,8 @@ func init() {
 		RunE:  runMapNew,
 	}
 	newCmd.Flags().StringVar(&mapEnv, "env", "",
-		"where a map EMOS builds itself is made ("+strings.Join(mapping.Environments, ", ")+"), "+
-			"for the mapping backend's settings; asked when unset")
+		"where the map is made ("+strings.Join(mapping.Environments, ", ")+"), "+
+			"for the mapping settings; asked when unset")
 	newCmd.Flags().BoolVar(&mapDebug, "debug", false,
 		"also record the raw LiDAR and IMU data with a map EMOS builds itself, "+
 			"for debugging replay; it is large")
@@ -211,10 +212,14 @@ func runMapNew(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("'emos map new' needs an interactive terminal: mapping is stopped from it")
 	}
 	cfg := config.LoadConfig()
+	// A robot whose own software has no indoor or outdoor setting has none.
+	choices := decl.EnvironmentChoices()
 	if decl.Kind == mapping.KindNative {
 		if err := nativeMappingReady(cfg); err != nil {
 			return err
 		}
+	} else if mapEnv != "" && len(choices) > 0 && !slices.Contains(choices, mapEnv) {
+		return fmt.Errorf("environment %q is not one of %s", mapEnv, strings.Join(choices, ", "))
 	}
 	name := "map"
 	if len(args) == 1 {
@@ -226,24 +231,28 @@ func runMapNew(cmd *cobra.Command, args []string) error {
 	if err := mapping.CheckName(name); err != nil {
 		return err
 	}
-	if decl.Kind == mapping.KindNative {
-		env := mapEnv
-		if env == "" {
-			if env, err = askEnvironment(); err != nil {
-				ui.Info("Cancelled.")
-				return nil
-			}
+	env := mapEnv
+	switch {
+	case len(choices) == 0 && env != "":
+		ui.Warn("--env does not apply: this robot's mapping has no indoor or outdoor setting.")
+		env = ""
+	case len(choices) > 0 && env == "":
+		if env, err = askEnvironment(choices); err != nil {
+			ui.Info("Cancelled.")
+			return nil
 		}
+	}
+	if decl.Kind == mapping.KindNative {
 		if mapDebug && !confirmDebug() {
 			ui.Info("Cancelled.")
 			return nil
 		}
 		return runNativeMapNew(cfg, decl, name, mapping.NativeOptions{Env: env, Debug: mapDebug})
 	}
-	if mapEnv != "" || mapDebug {
-		ui.Warn("--env and --debug only apply to maps EMOS builds itself; this robot maps with its own software.")
+	if mapDebug {
+		ui.Warn("--debug only applies to maps EMOS builds itself; this robot maps with its own software.")
 	}
-	return runVendorMapNew(decl, name)
+	return runVendorMapNew(decl, name, env)
 }
 
 // environments are the places a map can be made in, as the operator is asked
@@ -253,18 +262,20 @@ var environments = []struct{ value, label string }{
 	{"outdoor", "Outdoors (yards, streets, open sites)"},
 }
 
-// askEnvironment asks where the map is made, for the mapping backend's
-// settings.
-func askEnvironment() (string, error) {
-	labels := make([]string, len(environments))
-	for i, env := range environments {
-		labels[i] = env.label
+// askEnvironment asks where the map is made, among the choices this robot's
+// mapping has settings for.
+func askEnvironment(choices []string) (string, error) {
+	var values, labels []string
+	for _, env := range environments {
+		if slices.Contains(choices, env.value) {
+			values, labels = append(values, env.value), append(labels, env.label)
+		}
 	}
 	choice, err := ui.Select("Where is this map?", labels)
 	if err != nil {
 		return "", err
 	}
-	return environments[choice].value, nil
+	return values[choice], nil
 }
 
 // confirmDebug tells the operator what a debug session records and asks
@@ -355,8 +366,11 @@ func mappingGuidance() {
 const loopAdvice = "Plan a route that closes loops -- make sure to revisit places you " +
 	"have already scanned, or the map will not line up with itself."
 
-func runVendorMapNew(decl *mapping.Declaration, name string) error {
+func runVendorMapNew(decl *mapping.Declaration, name, env string) error {
 	ui.Header("MAPPING")
+	if env != "" {
+		ui.Info("Environment: " + env)
+	}
 	if limit := decl.Vendor.AreaLimitM; limit > 0 {
 		ui.Info(fmt.Sprintf("This robot maps areas up to %.0f x %.0f m.", limit, limit))
 	}
@@ -370,7 +384,7 @@ func runVendorMapNew(decl *mapping.Declaration, name string) error {
 	sigs, release := catchSignals()
 	defer release()
 
-	session, err := decl.StartVendor(name, mapping.SystemRunner)
+	session, err := decl.StartVendor(name, env, mapping.SystemRunner(decl))
 	if err != nil {
 		return err
 	}
@@ -393,6 +407,7 @@ func runVendorMapNew(decl *mapping.Declaration, name string) error {
 		return fmt.Errorf("mapping did not complete")
 	}
 	reportSaved(built)
+	hintUse(built)
 	return nil
 }
 
@@ -734,7 +749,7 @@ func runMapRm(cmd *cobra.Command, args []string) error {
 		ui.Info("The map store is owned by the robot's own software; sudo may prompt.")
 	}
 
-	if err := decl.Remove(name, mapping.SystemRunner); err != nil {
+	if err := decl.Remove(name, mapping.SystemRunner(decl)); err != nil {
 		return explain(err)
 	}
 	ui.Success(fmt.Sprintf("Deleted %s.", target.Path))
@@ -766,7 +781,7 @@ func runMapExport(cmd *cobra.Command, args []string) error {
 	}
 	var archive string
 	export := func() (e error) {
-		archive, e = decl.Export(name, dest, mapExportDebug, mapping.SystemRunner)
+		archive, e = decl.Export(name, dest, mapExportDebug, mapping.SystemRunner(decl))
 		return e
 	}
 	if mapExportDebug {
@@ -818,7 +833,7 @@ func runMapImport(cmd *cobra.Command, args []string) error {
 	if v := decl.Vendor; v != nil && mapping.Escalates(v.Import) {
 		ui.Info("Importing writes into the robot's own map store; sudo may prompt.")
 	}
-	built, err := decl.Import(args[0], config.MapArchivesDir, mapping.SystemRunner)
+	built, err := decl.Import(args[0], config.MapArchivesDir, mapping.SystemRunner(decl))
 	if err != nil {
 		return explain(err)
 	}
@@ -851,7 +866,7 @@ func runMapUse(cmd *cobra.Command, args []string) error {
 // useNativeMap repoints the store's active link. Nothing that is running is
 // affected, so it does not ask first. A map without a grid is refused.
 func useNativeMap(decl *mapping.Declaration, target *mapping.Map) error {
-	if err := decl.Use(target.Name, mapping.SystemRunner); err != nil {
+	if err := decl.Use(target.Name, mapping.SystemRunner(decl)); err != nil {
 		return explain(err)
 	}
 	ui.Success(fmt.Sprintf("'%s' is now the active map.", target.Name))
@@ -873,7 +888,7 @@ func useVendorMap(decl *mapping.Declaration, target *mapping.Map) error {
 	if mapping.Escalates(decl.Vendor.Apply) {
 		ui.Info("Switching runs the robot's own tool as root; sudo may prompt.")
 	}
-	if err := decl.Use(target.Name, mapping.SystemRunner); err != nil {
+	if err := decl.Use(target.Name, mapping.SystemRunner(decl)); err != nil {
 		return explain(err)
 	}
 	ui.Success(fmt.Sprintf("'%s' is now the active map.", target.Name))

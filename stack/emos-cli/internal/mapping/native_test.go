@@ -266,7 +266,7 @@ func TestNativeMapsAreListedAndRemovedWithoutTheVendor(t *testing.T) {
 		t.Errorf("office = %+v, lab = %+v", office, lab)
 	}
 
-	noRunner := func([]string) error { t.Fatal("no command should run for a native store"); return nil }
+	noRunner := func(Verb, Values) error { t.Fatal("no command should run for a native store"); return nil }
 	var active *ErrMapIsActive
 	if err := decl.Remove("office-1", noRunner); !errors.As(err, &active) {
 		t.Errorf("removing the active map: want ErrMapIsActive, got %v", err)
@@ -296,7 +296,7 @@ func nativeStore(t *testing.T, names ...string) *Declaration {
 }
 
 func noCommand(t *testing.T) Runner {
-	return func([]string) error { t.Fatal("no command should run for a native store"); return nil }
+	return func(Verb, Values) error { t.Fatal("no command should run for a native store"); return nil }
 }
 
 func TestNativeUseRepointsTheActiveLink(t *testing.T) {

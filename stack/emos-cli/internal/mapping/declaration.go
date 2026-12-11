@@ -34,10 +34,14 @@ const (
 // Vendor is mapping performed by the robot's own software.
 //
 // The command fields are argv templates. `{name}` is substituted with the map
-// name.
+// name, `{path}` with its directory or an archive, `{dest}` with the directory
+// an export writes to.
 type Vendor struct {
 	Start []string `json:"start"`
 	Stop  []string `json:"stop"`
+	// Environments are the arguments added to Start for where the map is made,
+	// by environment. Empty when the vendor's tool has no such setting.
+	Environments map[string][]string `json:"environments"`
 	// StopRetries is how many extra times to re-issue Stop if no map appears.
 	StopRetries int      `json:"stop_retries"`
 	Store       string   `json:"store"`
@@ -47,7 +51,7 @@ type Vendor struct {
 	AfterApply  []string `json:"after_apply"`
 	Export      []string `json:"export"`
 	// ExportDir is where Export leaves its archive when the vendor picks the
-	// path itself. Empty means unknown.
+	// path itself. Empty means unknown. Not used by an Export with `{dest}`.
 	ExportDir string `json:"export_dir"`
 	// Import unpacks an archive into the store. {path} is the archive.
 	Import []string `json:"import"`

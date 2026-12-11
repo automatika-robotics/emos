@@ -16,20 +16,124 @@ var (
 	stopPoll    = 2 * time.Second
 )
 
-// Runner executes one rendered argv.
-type Runner func(argv []string) error
+// Verb names one of the commands a vendor declares.
+type Verb string
 
-// SystemRunner runs argv with stdio inherited, so a sudo password prompt
-// reaches the terminal and the vendor tool's output stays visible.
-func SystemRunner(argv []string) error {
-	if len(argv) == 0 {
-		return fmt.Errorf("empty command")
+const (
+	VerbStart      Verb = "start"
+	VerbStop       Verb = "stop"
+	VerbApply      Verb = "apply"
+	VerbAfterApply Verb = "after_apply"
+	VerbExport     Verb = "export"
+	VerbImport     Verb = "import"
+	VerbRemove     Verb = "remove"
+)
+
+// Values are what a vendor command is run with.
+type Values struct {
+	// Name is the map's name. Asked for with start, otherwise the map the
+	// command acts on.
+	Name string
+	// Path is that map's directory in the store, or the archive for import.
+	Path string
+	// Env is where a new map is made, one of the declared environments or "".
+	Env string
+	// Dest is the directory an export writes its archive to.
+	Dest string
+}
+
+// Runner runs one of the declaration's vendor commands. It is given the verb
+// and its values rather than an argv, so one that cannot run the command
+// itself can pass on which command is meant.
+type Runner func(verb Verb, v Values) error
+
+// Command is the argv a declared command renders to with v.
+func (d *Declaration) Command(verb Verb, v Values) ([]string, error) {
+	vendor := d.Vendor
+	if vendor == nil {
+		return nil, fmt.Errorf("this robot does not map with its own software")
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	var argv []string
+	switch verb {
+	case VerbStart:
+		extra, err := vendor.environmentArgs(v.Env)
+		if err != nil {
+			return nil, err
+		}
+		argv = append(render(vendor.Start, vars{"name": v.Name}), extra...)
+	case VerbStop:
+		argv = render(vendor.Stop, vars{"name": v.Name})
+	case VerbApply:
+		argv = render(vendor.Apply, vars{"name": v.Name, "path": v.Path})
+	case VerbAfterApply:
+		argv = render(vendor.AfterApply, vars{"name": v.Name, "path": v.Path})
+	case VerbExport:
+		argv = render(vendor.Export, vars{"name": v.Name, "path": v.Path, "dest": v.Dest})
+	case VerbImport:
+		argv = render(vendor.Import, vars{"path": v.Path})
+	case VerbRemove:
+		argv = render(vendor.Remove, vars{"name": v.Name, "path": v.Path})
+		if len(argv) == 0 && vendor.RequiresRoot {
+			// No vendor delete command, and the store is owned by the robot's
+			// own software, so the command escalates on its own.
+			argv = []string{"sudo", "rm", "-rf", "--", v.Path}
+		}
+	}
+	if len(argv) == 0 {
+		return nil, fmt.Errorf("this robot's plugin declares no %s command", verb)
+	}
+	return argv, nil
+}
+
+// environmentArgs are the arguments start takes for env. Empty env adds none.
+func (v *Vendor) environmentArgs(env string) ([]string, error) {
+	if env == "" {
+		return nil, nil
+	}
+	args, declared := v.Environments[env]
+	if !declared {
+		return nil, fmt.Errorf("this robot's mapping has no %q setting", env)
+	}
+	return args, nil
+}
+
+// EnvironmentChoices are the places a new map can be made in on this robot, in
+// the order of Environments. Empty when its mapping has no such setting.
+func (d *Declaration) EnvironmentChoices() []string {
+	if d.Kind == KindNative {
+		return Environments
+	}
+	var choices []string
+	for _, env := range Environments {
+		if _, declared := d.Vendor.Environments[env]; declared {
+			choices = append(choices, env)
+		}
+	}
+	return choices
+}
+
+// direct is the Runner that renders each command and hands it to exec.
+func (d *Declaration) direct(exec func(argv []string) error) Runner {
+	return func(verb Verb, v Values) error {
+		argv, err := d.Command(verb, v)
+		if err != nil {
+			return err
+		}
+		return exec(argv)
+	}
+}
+
+// SystemRunner runs the declaration's commands on this machine with stdio
+// inherited, so a sudo password prompt reaches the terminal and the vendor
+// tool's output stays visible.
+func SystemRunner(d *Declaration) Runner {
+	return d.direct(func(argv []string) error {
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+	})
 }
 
 // Escalates reports whether a declared argv will ask for a password, so a
@@ -49,8 +153,9 @@ type VendorSession struct {
 // StartVendor begins a mapping session run by the robot's own software.
 //
 // name is passed to the provider as given; it may append its own timestamp, so
-// the map that appears is not necessarily called this.
-func (d *Declaration) StartVendor(name string, run Runner) (*VendorSession, error) {
+// the map that appears is not necessarily called this. env is one of
+// EnvironmentChoices, or "" for the provider's own default.
+func (d *Declaration) StartVendor(name, env string, run Runner) (*VendorSession, error) {
 	if d.Kind != KindVendor {
 		return nil, fmt.Errorf("this robot does not map with its own software")
 	}
@@ -60,12 +165,15 @@ func (d *Declaration) StartVendor(name string, run Runner) (*VendorSession, erro
 	if err := CheckName(name); err != nil {
 		return nil, err
 	}
+	if _, err := d.Vendor.environmentArgs(env); err != nil {
+		return nil, err
+	}
 
 	before, err := d.snapshot()
 	if err != nil {
 		return nil, err
 	}
-	if err := run(render(d.Vendor.Start, vars{"name": name})); err != nil {
+	if err := run(VerbStart, Values{Name: name, Env: env}); err != nil {
 		return nil, fmt.Errorf("start mapping: %w", err)
 	}
 	return &VendorSession{decl: d, run: run, name: name, before: before}, nil
@@ -81,7 +189,7 @@ func (s *VendorSession) Stop(ctx context.Context) (*Map, error) {
 	d := s.decl
 	var lastErr error
 	for attempt := 0; attempt <= d.Vendor.StopRetries; attempt++ {
-		if err := s.run(render(d.Vendor.Stop, vars{"name": s.name})); err != nil {
+		if err := s.run(VerbStop, Values{Name: s.name}); err != nil {
 			lastErr = err
 		}
 		m, err := s.await(ctx, stopTimeout)
@@ -103,7 +211,8 @@ func (s *VendorSession) Stop(ctx context.Context) (*Map, error) {
 // StopCommand is the stop command as it would run, for an operator who has to
 // run it by hand.
 func (s *VendorSession) StopCommand() string {
-	return strings.Join(render(s.decl.Vendor.Stop, vars{"name": s.name}), " ")
+	argv, _ := s.decl.Command(VerbStop, Values{Name: s.name})
+	return strings.Join(argv, " ")
 }
 
 // await polls the store until a new map appears, the timeout passes (nil, nil)

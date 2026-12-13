@@ -59,10 +59,14 @@ func init() {
 	mapCmd.AddCommand(newCmd)
 	setupCmd := &cobra.Command{
 		Use:   "setup",
-		Short: "Install the mapping backend EMOS builds maps with",
-		Long: "Install the mapping backend (GLIM) for a robot whose maps EMOS builds itself.\n\n" +
-			"It is compiled from source into the EMOS workspace, which takes a while.\n" +
-			"A robot that maps with its own software needs none of this.",
+		Short: "Install what mapping needs on this robot",
+		Long: "Install what mapping needs on this robot.\n\n" +
+			"For a robot whose maps EMOS builds itself, that is the mapping backend (GLIM).\n" +
+			"It is compiled from source into the EMOS workspace, which takes a while.\n\n" +
+			"For a robot that maps with its own software, that is a helper for the\n" +
+			"dashboard, when the robot's mapping commands need root. The helper runs\n" +
+			"those commands as root and nothing else. Mapping from the terminal needs\n" +
+			"no setup on such a robot.",
 		Args: cobra.NoArgs,
 		RunE: runMapSetup,
 	}
@@ -491,8 +495,7 @@ func runMapSetup(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if decl.Kind != mapping.KindNative {
-		ui.Info("This robot maps with its own software, so there is nothing to set up.")
-		return nil
+		return setUpMapHelper(decl)
 	}
 	cfg := config.LoadConfig()
 	if err := refuseInContainer(cfg); err != nil {

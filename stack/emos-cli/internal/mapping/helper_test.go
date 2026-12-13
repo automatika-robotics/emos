@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -512,5 +513,75 @@ func TestHelperStopsServingWhenNobodyAsks(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the helper kept waiting")
+	}
+}
+
+func TestRootCommandsAreWhatTheHelperRuns(t *testing.T) {
+	want := []string{
+		"drmap mapping -s -n <name> -b",
+		"drmap mapping -s -n <name> -b -i",
+		"drmap mapping -s -n <name> -b -o",
+		"drmap stop_mapping",
+		"drmap apply <path>",
+		"drmap unpack -n <path>",
+		"rm -rf -- <path>",
+	}
+	if got := rootDecl("/maps").RootCommands(); !equal(got, want) {
+		t.Errorf("root commands = %q, want %q", got, want)
+	}
+	if got := vendorDecl("/maps").RootCommands(); len(got) != 0 {
+		t.Errorf("a robot whose commands need no root lists %q", got)
+	}
+}
+
+func TestHelperStateFollowsWhatIsInstalled(t *testing.T) {
+	dir := t.TempDir()
+	config, socket := HelperConfigPath, HelperSocket
+	HelperConfigPath, HelperSocket = filepath.Join(dir, "mapping-helper.json"), filepath.Join(dir, "helper.sock")
+	t.Cleanup(func() { HelperConfigPath, HelperSocket = config, socket })
+
+	if state := vendorDecl(dir).HelperState(); state != HelperNotNeeded {
+		t.Errorf("state = %q for commands that need no root, want %q", state, HelperNotNeeded)
+	}
+
+	// As a plugin declares it, with fields that are empty, null and left out.
+	block := `{"kind": "vendor", "start": ["sudo", "drmap", "mapping", "-s", "-n", "{name}", "-b"],
+		"stop": ["sudo", "drmap", "stop_mapping"], "environments": {"indoor": ["-i"], "outdoor": ["-o"]},
+		"stop_retries": 1, "store": "/maps", "grid": "occ_grid.yaml", "apply": ["sudo", "drmap", "apply", "{path}"],
+		"after_apply": [], "remove": null, "active_link": "active", "requires_root": true, "host": "local",
+		"area_limit_m": 150.5}`
+	var d Declaration
+	if err := json.Unmarshal([]byte(block), &d); err != nil {
+		t.Fatal(err)
+	}
+	if state := d.HelperState(); state != HelperNotInstalled {
+		t.Errorf("state = %q before setup, want %q", state, HelperNotInstalled)
+	}
+
+	body, err := d.HelperConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(HelperConfigPath, body, 0o644)
+	if state := d.HelperState(); state != HelperNotInstalled {
+		t.Errorf("state = %q with no socket, want %q", state, HelperNotInstalled)
+	}
+	os.WriteFile(HelperSocket, nil, 0o600)
+	if state := d.HelperState(); state != HelperReady {
+		t.Errorf("state = %q after setup, want %q", state, HelperReady)
+	}
+
+	// What the helper runs is what was declared.
+	h, err := LoadHelper(HelperConfigPath, "")
+	if err != nil {
+		t.Fatalf("LoadHelper: %v", err)
+	}
+	if !reflect.DeepEqual(h.Decl, &d) {
+		t.Errorf("the helper loaded %+v, want %+v", h.Decl.Vendor, d.Vendor)
+	}
+
+	d.Vendor.Apply = []string{"sudo", "drmap", "apply", "-f", "{path}"}
+	if state := d.HelperState(); state != HelperOutOfDate {
+		t.Errorf("state = %q after the plugin changed a command, want %q", state, HelperOutOfDate)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,10 +25,13 @@ import (
 // caller that cannot escalate like the dashboard that cant use sudo.
 // systemd starts it as root on a socket only that caller's user may open.
 //
-// A request names a command and a map. 
+// A request names a command and a map.
 
-// HelperConfigPath is the declaration the helper was installed with.
-const HelperConfigPath = "/etc/emos/mapping-helper.json"
+// Where 'emos map setup' installs the helper
+var (
+	HelperConfigPath = "/etc/emos/mapping-helper.json"
+	HelperSocket     = "/run/emos/mapping-helper.sock"
+)
 
 // HelperIdle is how long the helper waits for a request before it exits.
 // systemd starts it again on the next one.
@@ -69,6 +73,67 @@ type Helper struct {
 	WorkDir string
 	// exec runs a command with its output going to out.
 	exec func(argv []string, out io.Writer) error
+}
+
+// RootCommands are the commands the helper would run for this declaration, as
+// an operator reads them. Empty when none of them needs root.
+func (d *Declaration) RootCommands() []string {
+	var lines []string
+	for _, verb := range []Verb{VerbStart, VerbStop, VerbApply, VerbAfterApply, VerbImport, VerbRemove} {
+		envs := []string{""}
+		if verb == VerbStart {
+			envs = append(envs, d.EnvironmentChoices()...)
+		}
+		for _, env := range envs {
+			argv, err := d.Command(verb, Values{Name: "<name>", Path: "<path>", Env: env})
+			if err == nil && Escalates(argv) && len(argv) > 1 {
+				lines = append(lines, strings.Join(argv[1:], " "))
+			}
+		}
+	}
+	return lines
+}
+
+// HelperConfig is the file the helper is installed with, the declaration as
+// LoadHelper reads it.
+func (d *Declaration) HelperConfig() ([]byte, error) {
+	return json.MarshalIndent(struct {
+		Kind Kind `json:"kind"`
+		*Vendor
+	}{d.Kind, d.Vendor}, "", "  ")
+}
+
+// HelperState is whether the helper can run a declaration's root commands.
+type HelperState string
+
+const (
+	// HelperNotNeeded is a robot none of whose commands needs root.
+	HelperNotNeeded HelperState = "not_needed"
+	// HelperNotInstalled is before 'emos map setup'.
+	HelperNotInstalled HelperState = "not_installed"
+	// HelperOutOfDate is a helper installed for another declaration than the
+	// plugin's current one. It runs the commands it was installed with.
+	HelperOutOfDate HelperState = "out_of_date"
+	HelperReady     HelperState = "ready"
+)
+
+// HelperState reports whether the installed helper serves this declaration.
+func (d *Declaration) HelperState() HelperState {
+	if len(d.RootCommands()) == 0 {
+		return HelperNotNeeded
+	}
+	data, err := os.ReadFile(HelperConfigPath)
+	if err != nil {
+		return HelperNotInstalled
+	}
+	if _, err := os.Stat(HelperSocket); err != nil {
+		return HelperNotInstalled
+	}
+	var installed Declaration
+	if json.Unmarshal(data, &installed) != nil || !reflect.DeepEqual(&installed, d) {
+		return HelperOutOfDate
+	}
+	return HelperReady
 }
 
 // LoadHelper reads the declaration the helper was installed with. That file
@@ -337,7 +402,7 @@ func (w *replyWriter) send(reply helperReply) {
 }
 
 // HelperRunner is the Runner of a caller that cannot escalate. A command that
-// would ask for a password goes to the helper on socket. Either way the 
+// would ask for a password goes to the helper on socket. Either way the
 // command's output goes to out.
 func HelperRunner(d *Declaration, socket string, out io.Writer) Runner {
 	return func(verb Verb, v Values) error {

@@ -13,6 +13,7 @@ import (
 	"github.com/automatika-robotics/emos-cli/internal/config"
 	"github.com/automatika-robotics/emos-cli/internal/container"
 	"github.com/automatika-robotics/emos-cli/internal/installer"
+	"github.com/automatika-robotics/emos-cli/internal/mapping"
 	"github.com/automatika-robotics/emos-cli/internal/ui"
 )
 
@@ -30,6 +31,7 @@ var uninstallCmd = &cobra.Command{
 
 Always:
   - stops + removes the dashboard systemd service (emos-dashboard.service).
+  - removes the mapping helper, where 'emos map setup' installed one.
 
 By install mode:
   - container: removes the Docker container; the image is preserved unless
@@ -99,6 +101,14 @@ func runUninstall(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	// Always: the helper 'emos map setup' installs on a robot that maps with
+	// its own software.
+	if existsUnitFile(installer.MappingHelperSocketUnit) {
+		ui.Info("Removing the mapping helper...")
+		installer.MappingHelper{Socket: mapping.HelperSocket, Config: mapping.HelperConfigPath}.Uninstall()
+		ui.Success("Mapping helper removed.")
+	}
+
 	// Mode-specific cleanup.
 	switch cfg.Mode {
 	case config.ModeOSSContainer:
@@ -143,6 +153,9 @@ func printRemovalPlan(cfg *config.EMOSConfig) {
 
 	if existsUnitFile(config.DashboardServiceName) {
 		ui.Faint("  - dashboard systemd service (" + config.DashboardServiceName + ")")
+	}
+	if existsUnitFile(installer.MappingHelperSocketUnit) {
+		ui.Faint("  - mapping helper (" + installer.MappingHelperSocketUnit + ", " + mapping.HelperConfigPath + ")")
 	}
 
 	switch cfg.Mode {

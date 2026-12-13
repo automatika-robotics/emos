@@ -176,7 +176,7 @@ clean_env make -j"$JOBS"
 clean_env make install -j"$JOBS"
 
 log INFO "Copying AdaptiveCpp artefacts into $ACPP_PREFIX (requires sudo)..."
-clean_env $SUDO cp -a "$ACPP_STAGE/." "$ACPP_PREFIX/"
+clean_env $SUDO cp -dR "$ACPP_STAGE/." "$ACPP_PREFIX/"
 clean_env $SUDO ldconfig
 
 cd /tmp && rm -rf AdaptiveCpp "$ACPP_STAGE"

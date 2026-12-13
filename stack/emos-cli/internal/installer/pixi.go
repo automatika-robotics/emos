@@ -1,13 +1,17 @@
 package installer
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/automatika-robotics/emos-cli/internal/updcheck"
 )
 
 // PixiInstallHint is the one-liner shown to users who need to install pixi.
@@ -291,4 +295,128 @@ func cudaPackagesArgs(verb string, pkgs []string, goarch string) []string {
 		platform = "linux-aarch64"
 	}
 	return append([]string{verb, "--pypi", "--platform", platform}, pkgs...)
+}
+
+// machineCUDAPlatform is the pixi platform the CLI declares for the CUDA version
+// of the machine it runs on.
+const machineCUDAPlatform = "emos-cuda"
+
+// machineCUDAMinPixi is the oldest pixi the platform commands were checked on.
+const machineCUDAMinPixi = "0.80.0"
+
+// jetsonRelease is a file NVIDIA's Jetson system images carry.
+var jetsonRelease = "/etc/nv_tegra_release"
+
+// pixiMachine is what pixi info reports about the machine.
+type pixiMachine struct {
+	Version         string   `json:"version"`
+	Subdir          string   `json:"platform"`
+	VirtualPackages []string `json:"virtual_packages"`
+}
+
+// cuda returns the CUDA version pixi found, or "" when it found none.
+func (m pixiMachine) cuda() string {
+	for _, pkg := range m.VirtualPackages {
+		if spec, ok := strings.CutPrefix(pkg, "__cuda="); ok {
+			version, _, _ := strings.Cut(spec, "=")
+			return version
+		}
+	}
+	return ""
+}
+
+// SetMachineCUDA declares machineCUDAPlatform in the workspace at projectDir for
+// the CUDA version pixi finds on this machine, and returns a line on what it
+// did.
+func SetMachineCUDA(projectDir string, env []string) (string, error) {
+	pixiBin, err := ResolvePixi()
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command(pixiBin, "info", "--json")
+	cmd.Dir = projectDir
+	cmd.Env = WithoutSourcedROS(env)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("pixi info failed: %w", err)
+	}
+	var machine pixiMachine
+	if err := json.Unmarshal(out, &machine); err != nil {
+		return "", fmt.Errorf("pixi info: %w", err)
+	}
+	cuda := machine.cuda()
+	if cuda == "" {
+		return "", nil
+	}
+	if updcheck.IsNewer(machine.Version, machineCUDAMinPixi) {
+		return fmt.Sprintf("pixi %s cannot pick the packages for this machine's CUDA %s. "+
+			"Update it with 'pixi self-update', then run 'emos update'.", machine.Version, cuda), nil
+	}
+	_, err = os.Stat(jetsonRelease)
+	for _, args := range machineCUDAArgs(machine.Subdir, cuda, err == nil) {
+		if err := RunPixi(projectDir, env, args...); err != nil {
+			return "", err
+		}
+	}
+	return "The packages are picked for this machine's CUDA " + cuda + ".", nil
+}
+
+// machineCUDAArgs are the pixi invocations that declare machineCUDAPlatform for
+// CUDA version cuda on the conda subdir, ahead of the plain platform.
+func machineCUDAArgs(subdir, cuda string, jetson bool) [][]string {
+	calls := [][]string{
+		{"workspace", "platform", "add", "--no-install", "--cuda", cuda, machineCUDAPlatform + "=" + subdir},
+		{"workspace", "platform", "move", "--no-install", "--to-top", machineCUDAPlatform},
+	}
+	// NOTE: conda-forge builds CUDA 12 for Jetsons as a variant of its own.
+	// From CUDA 13 on a Jetson takes the default one.
+	if jetson && strings.HasPrefix(cuda, "12.") {
+		calls = append(calls, []string{"add", "--no-install", "--platform", machineCUDAPlatform, "arm-variant=*=tegra"})
+	}
+	return calls
+}
+
+// machineCUDAEntry matches machineCUDAPlatform in the manifest's platforms list.
+var machineCUDAEntry = regexp.MustCompile(
+	`\{[^{}]*"` + machineCUDAPlatform + `"[^{}]*\},\s*|,\s*\{[^{}]*"` + machineCUDAPlatform + `"[^{}]*\}`)
+
+// ClearMachineCUDA takes machineCUDAPlatform out of the manifest of the
+// workspace at projectDir.
+func ClearMachineCUDA(projectDir string) error {
+	path := filepath.Join(projectDir, "pixi.toml")
+	manifest, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	cleared := withoutMachineCUDA(string(manifest))
+	if cleared == string(manifest) {
+		return nil
+	}
+	return os.WriteFile(path, []byte(cleared), 0o644)
+}
+
+// withoutMachineCUDA returns manifest without machineCUDAPlatform and the
+// tables pixi wrote for it.
+func withoutMachineCUDA(manifest string) string {
+	var kept []string
+	inTable := false
+	for _, line := range strings.SplitAfter(manifest, "\n") {
+		if strings.HasPrefix(line, "[target."+machineCUDAPlatform+".") {
+			inTable = true
+			// pixi put an empty line ahead of the table
+			if n := len(kept); n > 0 && strings.TrimSpace(kept[n-1]) == "" {
+				kept = kept[:n-1]
+			}
+			continue
+		}
+		if inTable && strings.TrimSpace(line) != "" && !strings.HasPrefix(line, "[") {
+			continue
+		}
+		inTable = false
+		if strings.HasPrefix(line, "platforms") {
+			line = machineCUDAEntry.ReplaceAllString(line, "")
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "")
 }

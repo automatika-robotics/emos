@@ -243,7 +243,7 @@ func selfUpdateCLI() (bool, error) {
 
 	// Replace binary (may need sudo)
 	if err := os.Rename(tmpFile.Name(), selfPath); err != nil {
-		// Rename failed (cross-device or permissions), root writes the new one 
+		// Rename failed (cross-device or permissions), root writes the new one
 		// beside it and moves it over.
 		replace := exec.Command("sudo", "sh", "-c",
 			`install -m 0755 "$1" "$2.new" && mv -f "$2.new" "$2" || { rm -f "$2.new"; exit 1; }`,
@@ -328,6 +328,10 @@ func updatePixi(cfg *config.EMOSConfig) error {
 	if err := setAside(projectDir, pixiBuildEnv()); err != nil {
 		return err
 	}
+	// Same for the machine's CUDA platform version
+	if err := installer.ClearMachineCUDA(projectDir); err != nil {
+		return err
+	}
 
 	// Preserve user-added pixi dependencies across the git pull: stash the
 	// manifest, pull, then reapply.
@@ -368,6 +372,9 @@ func updatePixi(cfg *config.EMOSConfig) error {
 
 	// Reinstall dependencies
 	ui.Info("Updating pixi environment...")
+	if err := setMachineCUDA(projectDir); err != nil {
+		return err
+	}
 	if err := installer.RunPixi(projectDir, pixiBuildEnv(), "install"); err != nil {
 		return err
 	}

@@ -394,3 +394,153 @@ func TestWithoutSourcedROSDropsOnlyWhatTheSetupFileAdded(t *testing.T) {
 		t.Errorf("plain shell: got %v", got)
 	}
 }
+
+// machineManifest is a robot's manifest before the CLI declares anything in it.
+const machineManifest = `[workspace]
+name = "emos"
+channels = ["https://prefix.dev/robostack-jazzy", "conda-forge"]
+platforms = ["linux-64", "linux-aarch64"]
+
+[dependencies]
+python = ">=3.11"
+
+[pypi-dependencies]
+numpy = "*"
+
+[target.linux-aarch64.dependencies]
+pcl = ">=1.15.1,<2"
+`
+
+// declared returns machineManifest as pixi leaves it after machineCUDAArgs,
+// with the platform entry as that pixi writes it.
+func declared(entry string) string {
+	manifest := strings.Replace(machineManifest, `["linux-64"`, `[`+entry+`, "linux-64"`, 1)
+	return strings.Replace(manifest, "\n[target.linux-aarch64.dependencies]",
+		"\n[target.emos-cuda.dependencies]\narm-variant = { version = \"*\", build = \"tegra\" }\n\n[target.linux-aarch64.dependencies]", 1)
+}
+
+func TestTheMachinesCUDAIsWhatPixiReports(t *testing.T) {
+	jetson := pixiMachine{VirtualPackages: []string{"__unix=0=0", "__glibc=2.35=0", "__cuda_arch=8.7=0", "__cuda=12.6=0"}}
+	if got := jetson.cuda(); got != "12.6" {
+		t.Errorf("cuda = %q, want 12.6", got)
+	}
+	board := pixiMachine{VirtualPackages: []string{"__unix=0=0", "__glibc=2.31=0", "__archspec=1=aarch64"}}
+	if got := board.cuda(); got != "" {
+		t.Errorf("cuda = %q on a machine without it", got)
+	}
+}
+
+func TestMachineCUDAArgsDeclareThePlatformAheadOfThePlainOne(t *testing.T) {
+	add := func(cuda, subdir string) []string {
+		return []string{"workspace", "platform", "add", "--no-install", "--cuda", cuda, "emos-cuda=" + subdir}
+	}
+	top := []string{"workspace", "platform", "move", "--no-install", "--to-top", "emos-cuda"}
+	tegra := []string{"add", "--no-install", "--platform", "emos-cuda", "arm-variant=*=tegra"}
+	for _, c := range []struct {
+		name, subdir, cuda string
+		jetson             bool
+		want               [][]string
+	}{
+		{"a Jetson on CUDA 12 takes the Jetson builds", "linux-aarch64", "12.6", true,
+			[][]string{add("12.6", "linux-aarch64"), top, tegra}},
+		{"a Jetson on CUDA 13 takes the default ones", "linux-aarch64", "13.0", true,
+			[][]string{add("13.0", "linux-aarch64"), top}},
+		{"a Jetson on CUDA 11 has no builds of its own", "linux-aarch64", "11.4", true,
+			[][]string{add("11.4", "linux-aarch64"), top}},
+		{"an x86 machine", "linux-64", "12.4", false,
+			[][]string{add("12.4", "linux-64"), top}},
+	} {
+		if got := machineCUDAArgs(c.subdir, c.cuda, c.jetson); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestClearingTheMachinesCUDALeavesTheManifestAsItWas(t *testing.T) {
+	for name, manifest := range map[string]string{
+		"pixi 0.86":            declared(`{ name = "emos-cuda", subdir = "linux-aarch64", cuda = "12.6" }`),
+		"pixi 0.80":            declared(`{ name = "emos-cuda", platform = "linux-aarch64", cuda = "12.6" }`),
+		"nothing declared":     machineManifest,
+		"declared, not on top": strings.Replace(machineManifest, `"linux-aarch64"]`, `"linux-aarch64", { name = "emos-cuda", subdir = "linux-aarch64", cuda = "12.6" }]`, 1),
+		"its table comes last": machineManifest + "\n[target.emos-cuda.dependencies]\narm-variant = { version = \"*\", build = \"tegra\" }\n",
+	} {
+		if got := withoutMachineCUDA(manifest); got != machineManifest {
+			t.Errorf("%s: got\n%s", name, got)
+		}
+	}
+}
+
+// machinePixi puts a pixi on the PATH that reports info as its machine, appends
+// every other call to the returned file, and fails the verb the project names in
+// "fail".
+func machinePixi(t *testing.T, info string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("pixi support is unix-only")
+	}
+	bin := t.TempDir()
+	record := filepath.Join(t.TempDir(), "record")
+	script := "#!/bin/sh\nif [ \"$1\" = info ]; then echo '" + info + "'; exit 0; fi\n" +
+		"echo \"$*\" >> " + record + "\n" +
+		"if grep -q \"^$1$\" fail 2>/dev/null; then exit 1; fi\n"
+	if err := os.WriteFile(filepath.Join(bin, "pixi"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return record
+}
+
+func TestSetMachineCUDADeclaresWhatPixiFindsOnTheMachine(t *testing.T) {
+	release := jetsonRelease
+	t.Cleanup(func() { jetsonRelease = release })
+	jetsonRelease = filepath.Join(t.TempDir(), "nv_tegra_release")
+	os.WriteFile(jetsonRelease, nil, 0o644)
+	project := t.TempDir()
+
+	record := machinePixi(t, `{"version": "0.86.0", "platform": "linux-aarch64", "virtual_packages": ["__glibc=2.35=0", "__cuda=12.6=0"]}`)
+	note, err := SetMachineCUDA(project, os.Environ())
+	if err != nil || !strings.Contains(note, "CUDA 12.6") {
+		t.Fatalf("SetMachineCUDA = %q, %v", note, err)
+	}
+	want := "workspace platform add --no-install --cuda 12.6 emos-cuda=linux-aarch64\n" +
+		"workspace platform move --no-install --to-top emos-cuda\n" +
+		"add --no-install --platform emos-cuda arm-variant=*=tegra\n"
+	if got, _ := os.ReadFile(record); string(got) != want {
+		t.Errorf("pixi was called as\n%s\nwant\n%s", got, want)
+	}
+
+	// A step pixi refuses ends it
+	os.WriteFile(filepath.Join(project, "fail"), []byte("workspace\n"), 0o644)
+	if _, err := SetMachineCUDA(project, os.Environ()); err == nil {
+		t.Error("a failed pixi step must be reported")
+	}
+}
+
+func TestSetMachineCUDALeavesOtherMachinesAlone(t *testing.T) {
+	project := t.TempDir()
+	for _, c := range []struct{ name, info, note string }{
+		{"no CUDA", `{"version": "0.86.0", "platform": "linux-aarch64", "virtual_packages": ["__glibc=2.31=0"]}`, ""},
+		{"a pixi without the platform commands", `{"version": "0.66.0", "platform": "linux-64", "virtual_packages": ["__cuda=12.6=0"]}`, "pixi self-update"},
+	} {
+		record := machinePixi(t, c.info)
+		note, err := SetMachineCUDA(project, os.Environ())
+		if err != nil || !strings.Contains(note, c.note) || (c.note == "") != (note == "") {
+			t.Errorf("%s: SetMachineCUDA = %q, %v", c.name, note, err)
+		}
+		if got, _ := os.ReadFile(record); len(got) != 0 {
+			t.Errorf("%s: pixi should not have been asked to change anything, it was called as\n%s", c.name, got)
+		}
+	}
+}
+
+func TestClearMachineCUDARewritesTheManifest(t *testing.T) {
+	project := t.TempDir()
+	path := filepath.Join(project, "pixi.toml")
+	os.WriteFile(path, []byte(declared(`{ name = "emos-cuda", subdir = "linux-aarch64", cuda = "12.6" }`)), 0o644)
+	if err := ClearMachineCUDA(project); err != nil {
+		t.Fatalf("ClearMachineCUDA: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != machineManifest {
+		t.Errorf("the manifest is\n%s", got)
+	}
+}

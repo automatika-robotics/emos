@@ -293,6 +293,16 @@ func pixiBuildEnv() []string {
 	return append(os.Environ(), "SKBUILD_STRICT_CONFIG=false")
 }
 
+// setMachineCUDA has pixi pick the packages for this machine's CUDA version in
+// the workspace at projectDir.
+func setMachineCUDA(projectDir string) error {
+	note, err := installer.SetMachineCUDA(projectDir, pixiBuildEnv())
+	if note != "" {
+		ui.Info(note)
+	}
+	return err
+}
+
 // pixiCloneArgs is the git invocation that fetches the EMOS workspace. The
 // default branch, or ref when the binary was built from one.
 func pixiCloneArgs(ref, url, dir string) []string {
@@ -369,6 +379,9 @@ func installPixi() error {
 	ui.Header("BUILDING EMOS PACKAGES (pixi)")
 	ui.Faint("This can take 10-20 minutes on a first install.")
 
+	if err := setMachineCUDA(projectDir); err != nil {
+		return err
+	}
 	if err := installer.RunPixi(projectDir, pixiBuildEnv(), "install"); err != nil {
 		return err
 	}

@@ -314,6 +314,15 @@ func updatePixi(cfg *config.EMOSConfig) error {
 	fmt.Println("  Updating EMOS pixi workspace...")
 	fmt.Println()
 
+	// Fetched before anything is changed, so a link that drops leaves the
+	// workspace as it was. A nightly's tag or main, whichever this binary follows.
+	ref := config.WorkspaceRef()
+	if err := ui.Spinner("Fetching "+ref+"...", func() error {
+		return runGit(projectDir, "fetch", "--depth", "1", "origin", ref)
+	}); err != nil {
+		return fmt.Errorf("could not fetch %s: %w", ref, err)
+	}
+
 	// The CUDA wheels leave the manifest for the pull. They are kept and put
 	// back at the end, unless a rebuild is asked for.
 	hasCUDA := installer.HasCUDAPackages(projectDir)
@@ -344,20 +353,8 @@ func updatePixi(cfg *config.EMOSConfig) error {
 		ui.Info("Preserved local pixi dependencies for the update.")
 	}
 
-	// A nightly's tag or main, whichever this binary follows
-	ref := config.WorkspaceRef()
-	if err := ui.Spinner("Fetching "+ref+"...", func() error {
-		return installer.SyncWorkspace(projectDir, ref)
-	}); err != nil {
-		return fmt.Errorf("could not fetch %s: %w", ref, err)
-	}
-
-	// Update submodules
-	if err := ui.Spinner("Updating submodules...", func() error {
-		return runGit(projectDir, "submodule", "update", "--init", "--depth", "1")
-	}); err != nil {
-		return fmt.Errorf("submodule update failed: %w", err)
-	}
+	// Only local git work while the manifest is stashed
+	checkoutErr := runGit(projectDir, "checkout", "--detach", "FETCH_HEAD")
 
 	// Reapply the preserved dependencies.
 	if stashed {
@@ -368,6 +365,16 @@ func updatePixi(cfg *config.EMOSConfig) error {
 			return fmt.Errorf("pixi manifest conflict during update")
 		}
 		ui.Success("Reapplied local pixi dependencies.")
+	}
+	if checkoutErr != nil {
+		return fmt.Errorf("could not check out %s: %w", ref, checkoutErr)
+	}
+
+	// Update submodules
+	if err := ui.Spinner("Updating submodules...", func() error {
+		return runGit(projectDir, "submodule", "update", "--init", "--depth", "1")
+	}); err != nil {
+		return fmt.Errorf("submodule update failed: %w", err)
 	}
 
 	// Reinstall dependencies

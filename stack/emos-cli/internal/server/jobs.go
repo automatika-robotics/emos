@@ -22,7 +22,7 @@ type JobView struct {
 	Target     string         `json:"target"`
 	Status     JobStatus      `json:"status"`
 	StartedAt  time.Time      `json:"started_at"`
-	FinishedAt time.Time      `json:"finished_at,omitempty"`
+	FinishedAt time.Time      `json:"finished_at,omitzero"`
 	Progress   float64        `json:"progress"`
 	Message    string         `json:"message"`
 	Error      string         `json:"error,omitempty"`

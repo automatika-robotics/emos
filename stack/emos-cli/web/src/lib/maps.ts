@@ -62,6 +62,16 @@ export async function downloadMap(name: string, vendor: boolean): Promise<void> 
   }
 }
 
+/** Asks before the robot's own software switches maps, which it does at once. */
+export function confirmUse(name: string): Promise<boolean> {
+  return confirmDialog({
+    title: `Make ${name} the active map?`,
+    message:
+      'The robot switches to this map at once and has to be relocalized. A running recipe will lose its position.',
+    confirmLabel: 'Set active',
+  });
+}
+
 /** Asks before a map is deleted, which cannot be undone. */
 export function confirmDelete(m: MapInfo): Promise<boolean> {
   return confirmDialog({

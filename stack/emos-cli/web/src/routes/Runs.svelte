@@ -2,7 +2,7 @@
   import { link } from '$lib/router';
   import { Activity } from 'lucide-svelte';
   import { useRuns } from '$lib/queries';
-  import { formatDuration, relTime } from '$lib/time';
+  import { formatDuration, now, relTime } from '$lib/time';
   import Empty from '$components/Empty.svelte';
 
   const runs = useRuns();
@@ -44,10 +44,10 @@
             <div class="text-xs text-emos-text-3 truncate font-mono">{r.id}</div>
           </div>
           <div class="col-span-2 text-xs text-emos-text-3 text-right md:text-left">
-            {relTime(r.started_at)}
+            {relTime(r.started_at, $now)}
           </div>
           <div class="col-span-2 text-xs text-emos-text-3 hidden md:block">
-            {formatDuration(r.started_at, r.finished_at)}
+            {formatDuration(r.started_at, r.finished_at ?? $now)}
           </div>
           <div class="col-span-2 text-right">
             <span

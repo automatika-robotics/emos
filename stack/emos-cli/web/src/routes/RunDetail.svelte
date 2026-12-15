@@ -2,7 +2,7 @@
   import { link } from '$lib/router';
   import { ArrowLeft, Square, Loader2 } from 'lucide-svelte';
   import { useRun, useCancelRun } from '$lib/queries';
-  import { formatDuration, relTime } from '$lib/time';
+  import { formatDuration, now, relTime } from '$lib/time';
   import LogConsole from '$components/LogConsole.svelte';
 
   let { params }: { params?: { id?: string } } = $props();
@@ -23,8 +23,8 @@
       {#if $run.data}
         <h2 class="text-2xl font-semibold tracking-tight mt-1">{$run.data.recipe}</h2>
         <div class="text-xs text-emos-text-3 mt-1">
-          started {relTime($run.data.started_at)} ·
-          duration {formatDuration($run.data.started_at, $run.data.finished_at)} ·
+          started {relTime($run.data.started_at, $now)} ·
+          duration {formatDuration($run.data.started_at, $run.data.finished_at ?? $now)} ·
           rmw {$run.data.rmw || 'default'}
         </div>
       {/if}

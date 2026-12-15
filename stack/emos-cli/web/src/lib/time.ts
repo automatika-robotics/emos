@@ -1,3 +1,12 @@
+import { readable } from 'svelte/store';
+
+/** The time, each second, for what counts up on a page. */
+export const now = readable(new Date(), (set) => {
+  set(new Date());
+  const tick = setInterval(() => set(new Date()), 1000);
+  return () => clearInterval(tick);
+});
+
 // Compact relative-time formatter. Intl.RelativeTimeFormat in 16 lines.
 const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
@@ -11,10 +20,10 @@ const STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 60 * 60 * 24 * 365],
 ];
 
-export function relTime(input: string | Date): string {
+export function relTime(input: string | Date, at = new Date()): string {
   const t = typeof input === 'string' ? new Date(input) : input;
   if (isNaN(t.getTime())) return '';
-  const seconds = (t.getTime() - Date.now()) / 1000;
+  const seconds = (t.getTime() - at.getTime()) / 1000;
   let unit: Intl.RelativeTimeFormatUnit = 'second';
   let value = seconds;
   for (let i = STEPS.length - 1; i >= 0; i--) {

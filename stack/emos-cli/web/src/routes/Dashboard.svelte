@@ -4,7 +4,7 @@
   import { useInfo, useRecipesLocal, useRuns, useRobot, useCapabilities, useStartRun } from '$lib/queries';
   import { ApiException } from '$lib/api';
   import { confirm as confirmDialog } from '$lib/dialog';
-  import { formatDuration, relTime } from '$lib/time';
+  import { formatDuration, now, relTime } from '$lib/time';
   import StatusTile from '$components/StatusTile.svelte';
   import Empty from '$components/Empty.svelte';
   import RecipeCard from '$components/RecipeCard.svelte';
@@ -85,7 +85,7 @@
       label="Activity"
       value={activeRun ? 'running' : `${($runs.data ?? []).length} runs`}
       tone={activeRun ? 'good' : 'neutral'}
-      sub={activeRun ? formatDuration(activeRun.started_at) : 'idle'}
+      sub={activeRun ? formatDuration(activeRun.started_at, $now) : 'idle'}
     />
   </div>
 
@@ -102,7 +102,7 @@
       <div class="min-w-0 flex-1">
         <div class="text-xs text-emos-text-3 uppercase tracking-wider">Now running</div>
         <div class="text-base font-medium truncate">{activeRun.recipe}</div>
-        <div class="text-xs text-emos-text-3">started {relTime(activeRun.started_at)} · {formatDuration(activeRun.started_at)}</div>
+        <div class="text-xs text-emos-text-3">started {relTime(activeRun.started_at, $now)} · {formatDuration(activeRun.started_at, $now)}</div>
       </div>
       <ArrowUpRight class="text-emos-text-3 group-hover:text-emos-text transition" />
     </a>
@@ -168,7 +168,7 @@
             <div class="min-w-0 flex-1">
               <div class="text-sm truncate">{r.recipe}</div>
               <div class="text-xs text-emos-text-3">
-                {relTime(r.started_at)} · {formatDuration(r.started_at, r.finished_at)}
+                {relTime(r.started_at, $now)} · {formatDuration(r.started_at, r.finished_at ?? $now)}
               </div>
             </div>
             <span class="pill text-[0.7rem]">{r.status}</span>

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -136,6 +137,23 @@ func TestHandleRunsListEmpty(t *testing.T) {
 	jsonBody(t, rec, &runs)
 	if len(runs) != 0 {
 		t.Fatalf("List = %d entries, want 0", len(runs))
+	}
+}
+
+// A finish time of zero would have the page count back from the year 1.
+func TestRunAndJobLeaveOutTheFinishTimeUntilTheyEnd(t *testing.T) {
+	ended := time.Now()
+	for name, views := range map[string][2]any{
+		"run": {Run{StartedAt: ended}, Run{StartedAt: ended, FinishedAt: ended}},
+		"job": {JobView{StartedAt: ended}, JobView{StartedAt: ended, FinishedAt: ended}},
+	} {
+		for i, want := range []bool{false, true} {
+			body, err := json.Marshal(views[i])
+			must(t, err)
+			if got := strings.Contains(string(body), `"finished_at"`); got != want {
+				t.Errorf("%s: finished_at sent = %v, want %v: %s", name, got, want, body)
+			}
+		}
 	}
 }
 

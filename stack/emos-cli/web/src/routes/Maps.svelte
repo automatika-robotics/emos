@@ -4,7 +4,7 @@
   import { link } from '$lib/router';
   import { keys, useMaps, useMapSessions, useUseMap, useDeleteMap, useImportMap } from '$lib/queries';
   import { ApiException, type MapInfo } from '$lib/api';
-  import { confirmDelete, downloadMap, reportMapError } from '$lib/maps';
+  import { confirmDelete, confirmUse, downloadMap, reportMapError } from '$lib/maps';
   import { PHASE_LABEL, runningSession } from '$lib/mapping';
   import { relTime } from '$lib/time';
   import Empty from '$components/Empty.svelte';
@@ -35,6 +35,7 @@
   });
 
   async function setActive(m: MapInfo) {
+    if ($maps.data?.kind === 'vendor' && !(await confirmUse(m.name))) return;
     try {
       await $use.mutateAsync(m.name);
     } catch (err) {

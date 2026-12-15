@@ -36,7 +36,7 @@ type Run struct {
 	Recipe     string    `json:"recipe"`
 	Status     RunStatus `json:"status"`
 	StartedAt  time.Time `json:"started_at"`
-	FinishedAt time.Time `json:"finished_at,omitempty"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
 	ExitCode   int       `json:"exit_code"`
 	LogPath    string    `json:"log_path"`
 	RMW        string    `json:"rmw"`

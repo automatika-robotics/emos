@@ -2,7 +2,7 @@
   import { link, navigate } from '$lib/router';
   import { ArrowLeft, Check, CheckCircle2, AlertTriangle, Download, Trash2, Loader2 } from 'lucide-svelte';
   import { useMap, useMaps, useUseMap, useDeleteMap } from '$lib/queries';
-  import { cellSize, confirmDelete, downloadMap, formatBytes, gridExtent, reportMapError, vendorDownload } from '$lib/maps';
+  import { cellSize, confirmDelete, confirmUse, downloadMap, formatBytes, gridExtent, reportMapError, vendorDownload } from '$lib/maps';
   import Empty from '$components/Empty.svelte';
   import MapImage from '$components/MapImage.svelte';
 
@@ -25,6 +25,7 @@
   }
 
   async function setActive() {
+    if ($maps.data?.kind === 'vendor' && !(await confirmUse(name))) return;
     try {
       await $use.mutateAsync(name);
     } catch (err) {

@@ -154,12 +154,9 @@ export const useRun = (id: string) =>
     queryKey: keys.run(id),
     queryFn: () => api.runGet(id),
     enabled: !!id,
-    // Poll while the run could still transition. Once it's a terminal
-    // state the query stops refetching automatically.
-    refetchInterval: (q) => {
-      const s = (q.state.data as any)?.status;
-      return s === 'preparing' || s === 'running' ? 1500 : false;
-    },
+    // Poll until the run has its finish time. A stopped run is 'canceled' at
+    // once, but gets that time only when its recipe has exited.
+    refetchInterval: (q) => (q.state.data && !q.state.data.finished_at ? 1500 : false),
   });
 
 export const useJobs = () =>

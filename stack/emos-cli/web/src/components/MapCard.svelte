@@ -1,8 +1,8 @@
 <script lang="ts">
   import { link } from '$lib/router';
-  import { Check, CheckCircle2, AlertTriangle, Download, Trash2 } from 'lucide-svelte';
+  import { Check, CheckCircle2, AlertTriangle, Download, Loader2, Trash2 } from 'lucide-svelte';
   import type { MapInfo } from '$lib/api';
-  import { gridExtent } from '$lib/maps';
+  import { gridExtent, vendorDownload } from '$lib/maps';
   import { relTime } from '$lib/time';
   import MapImage from './MapImage.svelte';
 
@@ -60,11 +60,15 @@
         <button
           class="btn btn-ghost ml-auto"
           onclick={() => onDownload(map)}
-          disabled={busy || !map.has_grid}
+          disabled={busy || !map.has_grid || !!$vendorDownload}
           aria-label="download"
           title={map.has_grid ? 'Download' : 'A map without an occupancy grid has nothing to download'}
         >
-          <Download size={14} />
+          {#if $vendorDownload?.map === map.name}
+            <Loader2 size={14} class="animate-spin" /> {$vendorDownload.doing}
+          {:else}
+            <Download size={14} />
+          {/if}
         </button>
         <button
           class="btn btn-ghost"

@@ -2,7 +2,7 @@
   import { link, navigate } from '$lib/router';
   import { ArrowLeft, Check, CheckCircle2, AlertTriangle, Download, Trash2, Loader2 } from 'lucide-svelte';
   import { useMap, useMaps, useUseMap, useDeleteMap } from '$lib/queries';
-  import { cellSize, confirmDelete, downloadMap, formatBytes, gridExtent, reportMapError } from '$lib/maps';
+  import { cellSize, confirmDelete, downloadMap, formatBytes, gridExtent, reportMapError, vendorDownload } from '$lib/maps';
   import Empty from '$components/Empty.svelte';
   import MapImage from '$components/MapImage.svelte';
 
@@ -45,7 +45,7 @@
 
   async function download() {
     try {
-      await downloadMap(name);
+      await downloadMap(name, $maps.data?.kind === 'vendor');
     } catch (err) {
       await reportMapError(`Could not download ${name}`, err);
     }
@@ -84,9 +84,13 @@
                 Set active
               </button>
             {/if}
-            <button class="btn btn-ghost" onclick={download} disabled={busy || !m.has_grid}>
-              <Download size={14} /> Download{#if m.archive_bytes}
-                <span class="text-emos-text-3">{formatBytes(m.archive_bytes)}</span>{/if}
+            <button class="btn btn-ghost" onclick={download} disabled={busy || !m.has_grid || !!$vendorDownload}>
+              {#if $vendorDownload?.map === m.name}
+                <Loader2 size={14} class="animate-spin" /> {$vendorDownload.doing}
+              {:else}
+                <Download size={14} /> Download{#if m.archive_bytes}
+                  <span class="text-emos-text-3">{formatBytes(m.archive_bytes)}</span>{/if}
+              {/if}
             </button>
             <button
               class="btn btn-ghost"

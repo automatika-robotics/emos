@@ -3,7 +3,7 @@
   import { ArrowLeft, ArrowUpRight, Loader2, Map as MapIcon, Play } from 'lucide-svelte';
   import { ApiException } from '$lib/api';
   import { useMaps, useMapSessions, useStartMapSession } from '$lib/queries';
-  import { BEFORE_DRIVING, ENVIRONMENTS, runningSession, sentence } from '$lib/mapping';
+  import { BEFORE_DRIVING, ENVIRONMENTS, runningSession, sentence, vendorAdvice } from '$lib/mapping';
   import Empty from '$components/Empty.svelte';
 
   const maps = useMaps();
@@ -11,9 +11,12 @@
   const start = useStartMapSession();
 
   let name = $state('map');
-  let environment = $state(ENVIRONMENTS[0].value);
+  let picked = $state('');
   let problem = $state('');
 
+  let vendor = $derived($maps.data?.kind === 'vendor');
+  let choices = $derived(ENVIRONMENTS.filter((e) => $maps.data?.environments?.includes(e.value)));
+  let environment = $derived(picked || (choices[0]?.value ?? ''));
   let running = $derived(runningSession($sessions.data));
 
   async function begin(e: SubmitEvent) {
@@ -45,8 +48,8 @@
   {:else if !$maps.data?.manage}
     <Empty
       icon={MapIcon}
-      title="This robot maps with its own software"
-      description="Build a map with 'emos map new' in a terminal on the robot."
+      title="This robot cannot be mapped from here yet"
+      description={$maps.data?.hint ?? ''}
     />
   {:else if running}
     <a
@@ -64,8 +67,8 @@
     </a>
   {:else}
     <p class="text-sm text-emos-text-3">
-      EMOS builds the map from the robot's LiDAR while you drive the robot along your route with
-      its own controller.
+      {vendor ? "The robot's own software builds the map" : "EMOS builds the map from the robot's LiDAR"}
+      while you drive the robot along your route with its own controller.
     </p>
 
     <form class="surface p-6 space-y-5" onsubmit={begin}>
@@ -82,23 +85,32 @@
         />
       </div>
 
-      <fieldset>
-        <legend class="text-sm font-medium">Where is this map?</legend>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
-          {#each ENVIRONMENTS as env (env.value)}
-            <label class="choice" class:chosen={environment === env.value}>
-              <input type="radio" name="environment" value={env.value} bind:group={environment} class="sr-only" />
-              <span class="text-sm font-medium">{env.label}</span>
-              <span class="text-xs text-emos-text-3">{env.detail}</span>
-            </label>
-          {/each}
-        </div>
-      </fieldset>
+      {#if choices.length}
+        <fieldset>
+          <legend class="text-sm font-medium">Where is this map?</legend>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+            {#each choices as env (env.value)}
+              <label class="choice" class:chosen={environment === env.value}>
+                <input
+                  type="radio"
+                  name="environment"
+                  value={env.value}
+                  checked={environment === env.value}
+                  onchange={() => (picked = env.value)}
+                  class="sr-only"
+                />
+                <span class="text-sm font-medium">{env.label}</span>
+                <span class="text-xs text-emos-text-3">{env.detail}</span>
+              </label>
+            {/each}
+          </div>
+        </fieldset>
+      {/if}
 
       <div>
         <div class="text-sm font-medium">Before you start</div>
         <ul class="advice mt-2">
-          {#each BEFORE_DRIVING as line (line)}<li>{line}</li>{/each}
+          {#each vendor ? vendorAdvice($maps.data?.area_limit_m) : BEFORE_DRIVING as line (line)}<li>{line}</li>{/each}
         </ul>
       </div>
 

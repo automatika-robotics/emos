@@ -24,12 +24,21 @@ const maxMapUpload = 2 << 30
 // MapsView is the wire shape for /maps. The maps in this robot's store, newest
 // first.
 type MapsView struct {
+	// Kind says who builds this robot's maps. Native for EMOS, vendor for the
+	// robot's own software.
+	Kind mapping.Kind `json:"kind"`
 	// Manage says the maps can be changed from here: made active, deleted,
 	// imported and downloaded.
 	Manage bool `json:"manage"`
 	// Hint is what to do on the robot so that they can be. Empty when Manage.
-	Hint string    `json:"hint,omitempty"`
-	Maps []MapView `json:"maps"`
+	Hint string `json:"hint,omitempty"`
+	// Environments are the places a new map can be made in. Left out when the
+	// robot's mapping has no such setting.
+	Environments []string `json:"environments,omitempty"`
+	// AreaLimitM is the side in metres of the largest area the robot's own
+	// software maps. Left out when the plugin declares none.
+	AreaLimitM float64   `json:"area_limit_m,omitempty"`
+	Maps       []MapView `json:"maps"`
 }
 
 // MapView is one map in /maps.
@@ -98,7 +107,13 @@ func (s *Server) handleMapsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hint := manageHint(decl)
-	view := MapsView{Manage: hint == "", Hint: hint, Maps: make([]MapView, 0, len(maps))}
+	view := MapsView{
+		Kind: decl.Kind, Manage: hint == "", Hint: hint,
+		Environments: decl.EnvironmentChoices(), Maps: make([]MapView, 0, len(maps)),
+	}
+	if decl.Kind == mapping.KindVendor {
+		view.AreaLimitM = decl.Vendor.AreaLimitM
+	}
 	for i := len(maps) - 1; i >= 0; i-- {
 		view.Maps = append(view.Maps, mapView(&maps[i]))
 	}
@@ -326,11 +341,15 @@ func (s *Server) handleMapArchive(w http.ResponseWriter, r *http.Request) {
 	defer os.RemoveAll(dir)
 	var said bytes.Buffer
 	archive, err := decl.Export(m.Name, dir, false, mapping.HelperRunner(decl, mapping.HelperSocket, &said))
-	if err == nil && archive == "" {
-		err = errors.New("the robot's software ran its export, but no archive appeared")
-	}
 	if err != nil {
 		s.writeToolErr(w, err, &said)
+		return
+	}
+	if archive == "" {
+		// The tool reported success, so its last line does not say what failed.
+		s.log.Error("the robot's mapping tool left no archive", "map", m.Name, "output", strings.TrimSpace(said.String()))
+		writeErr(w, http.StatusInternalServerError, codeInternal,
+			"The robot's software ran its export, but no archive appeared. What it printed is in the dashboard's log.")
 		return
 	}
 	w.Header().Set("Content-Disposition",

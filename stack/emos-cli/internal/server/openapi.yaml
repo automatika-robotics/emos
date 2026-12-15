@@ -284,7 +284,7 @@ paths:
     get:
       summary: The maps in this robot's store, newest first
       responses:
-        "200": { description: ok; `manage` says whether the maps can be changed from here, and when they cannot `hint` says what to do on the robot first }
+        "200": { description: "ok; `kind` is native or vendor (the robot's own software maps), `manage` says whether the maps can be changed from here, and when they cannot `hint` says what to do on the robot first; `environments` and `area_limit_m` are there when the robot's mapping has them" }
         "403": { description: the store cannot be read by the user EMOS runs as }
         "404": { description: no robot plugin is installed, or it declares no mapping support; the message says which }
   /maps/import:

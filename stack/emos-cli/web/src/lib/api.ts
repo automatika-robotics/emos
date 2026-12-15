@@ -190,7 +190,11 @@ export interface MapInfo {
 // MapsView is the robot's maps, newest first. `manage` says they can be
 // changed from the dashboard.
 export interface MapsView {
+  kind: 'native' | 'vendor'; // vendor: the robot maps with its own software
   manage: boolean;
+  hint?: string;             // what to do on the robot first, when manage is false
+  environments?: string[];   // where a new map can be made, when that can be chosen
+  area_limit_m?: number;
   maps: MapInfo[];
 }
 
@@ -291,8 +295,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return parsed as T;
 }
 
-// requestBlob fetches a binary body, such as a picture, with the token.
-async function requestBlob(path: string): Promise<Blob> {
+// requestFile asks for a binary body, such as a picture, with the token. It
+// returns once the server answers, before the body has arrived.
+async function requestFile(path: string): Promise<Response> {
   const headers = new Headers();
   const tok = getToken();
   if (tok) headers.set('Authorization', `Bearer ${tok}`);
@@ -308,7 +313,13 @@ async function requestBlob(path: string): Promise<Blob> {
     }
     throw new ApiException(res.status, parsed);
   }
-  return res.blob();
+  return res;
+}
+
+// The server takes a ticket for an archive, never the token.
+async function mapArchivePath(name: string): Promise<string> {
+  const { ticket } = await api.authSSETicket();
+  return `/maps/${encodeURIComponent(name)}/archive?ticket=${encodeURIComponent(ticket)}`;
 }
 
 // ---- Endpoints ----
@@ -354,7 +365,8 @@ export const api = {
 
   maps: () => request<MapsView>('/maps'),
   mapGet: (name: string) => request<MapDetail>(`/maps/${encodeURIComponent(name)}`),
-  mapImage: (name: string) => requestBlob(`/maps/${encodeURIComponent(name)}/image`),
+  mapImage: async (name: string) =>
+    (await requestFile(`/maps/${encodeURIComponent(name)}/image`)).blob(),
   mapUse: (name: string) =>
     request<void>(`/maps/${encodeURIComponent(name)}/use`, { method: 'POST' }),
   mapDelete: (name: string) =>
@@ -368,10 +380,8 @@ export const api = {
     }),
   // A download the browser saves itself cannot carry the token, so its URL
   // carries a single-use ticket.
-  mapArchiveURL: async (name: string) => {
-    const { ticket } = await api.authSSETicket();
-    return `${API_BASE}/maps/${encodeURIComponent(name)}/archive?ticket=${encodeURIComponent(ticket)}`;
-  },
+  mapArchiveURL: async (name: string) => API_BASE + (await mapArchivePath(name)),
+  mapArchive: async (name: string) => requestFile(await mapArchivePath(name)),
 
   // The running session, if there is one, then the last one that ended.
   mapSessions: () => request<MapSession[]>('/mapping/sessions'),

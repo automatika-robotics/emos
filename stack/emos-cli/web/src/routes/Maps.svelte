@@ -1,6 +1,6 @@
 <script lang="ts">
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { ArrowUpRight, Map as MapIcon, Plus, Radar, Upload, RefreshCw, Loader2 } from 'lucide-svelte';
+  import { ArrowUpRight, Map as MapIcon, Plus, Radar, Terminal, Upload, RefreshCw, Loader2 } from 'lucide-svelte';
   import { link } from '$lib/router';
   import { keys, useMaps, useMapSessions, useUseMap, useDeleteMap, useImportMap } from '$lib/queries';
   import { ApiException, type MapInfo } from '$lib/api';
@@ -53,7 +53,7 @@
 
   async function download(m: MapInfo) {
     try {
-      await downloadMap(m.name);
+      await downloadMap(m.name, $maps.data?.kind === 'vendor');
     } catch (err) {
       await reportMapError(`Could not download ${m.name}`, err);
     }
@@ -148,11 +148,11 @@
       {/snippet}
     </Empty>
   {:else}
-    {#if !manage}
-      <p class="text-sm text-emos-text-3 max-w-2xl">
-        This robot's maps are managed by its own software. To change them, use
-        <code class="font-mono">emos map</code> in a terminal on the robot.
-      </p>
+    {#if $maps.data?.hint}
+      <div class="surface px-4 py-3 text-sm flex items-start gap-2 text-emos-warn">
+        <Terminal size={16} class="shrink-0 mt-0.5" />
+        <span>{$maps.data.hint}</span>
+      </div>
     {/if}
     {#if list.length}
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -16,11 +16,11 @@
     XCircle,
   } from 'lucide-svelte';
   import { ApiException, type MapSession } from '$lib/api';
-  import { keys, settled, useDiscardMapSession, useMapSession, useSaveMapSession } from '$lib/queries';
+  import { keys, settled, useDiscardMapSession, useMaps, useMapSession, useSaveMapSession } from '$lib/queries';
   import { openSSE } from '$lib/sse';
   import { confirm } from '$lib/dialog';
   import { reportMapError } from '$lib/maps';
-  import { BEFORE_DRIVING, PHASE_LABEL, WHILE_DRIVING, sentence } from '$lib/mapping';
+  import { BEFORE_DRIVING, PHASE_LABEL, WHILE_DRIVING, sentence, vendorAdvice } from '$lib/mapping';
   import { formatDuration } from '$lib/time';
   import Empty from '$components/Empty.svelte';
   import MapImage from '$components/MapImage.svelte';
@@ -32,6 +32,7 @@
   const id = params?.id ?? '';
   const qc = useQueryClient();
   const session = useMapSession(id);
+  const maps = useMaps();
   const save = useSaveMapSession();
   const discard = useDiscardMapSession();
 
@@ -82,7 +83,17 @@
   // What the operator asked for, until the session shows it.
   let asked = $state<'save' | 'discard' | null>(null);
   let canSave = $derived(!asked && s?.phase === 'mapping');
+  let phase = $derived(asked === 'discard' && !ended ? 'discarding' : s?.phase);
+  // The robot's own software shows no picture of the map before it is saved.
+  let vendor = $derived($maps.data?.kind === 'vendor');
   let hasPicture = $derived(!!s?.map && (!!s.progress || s.phase === 'saved'));
+  let showPicture = $derived(hasPicture || (!ended && !vendor));
+  let inStore = $derived($maps.data?.maps.find((m) => m.name === s?.map));
+
+  let advice = $derived.by(() => {
+    if (vendor) return vendorAdvice($maps.data?.area_limit_m);
+    return s?.phase === 'starting' || s?.phase === 'settling' ? BEFORE_DRIVING : WHILE_DRIVING;
+  });
 
   let now = $state(Date.now());
   $effect(() => {
@@ -158,18 +169,18 @@
           <div class="flex flex-wrap items-center gap-1.5 mt-2">
             <span
               class="pill"
-              class:pill-good={s.phase === 'mapping' || s.phase === 'saved'}
-              class:pill-warn={s.phase === 'settling' || s.phase === 'discarded'}
-              class:pill-bad={s.phase === 'failed'}
+              class:pill-good={phase === 'mapping' || phase === 'saved'}
+              class:pill-warn={phase === 'settling' || phase === 'discarded'}
+              class:pill-bad={phase === 'failed'}
             >
-              {#if s.phase === 'starting' || s.phase === 'saving'}
+              {#if phase === 'starting' || phase === 'saving' || phase === 'discarding'}
                 <Loader2 size={12} class="animate-spin" />
-              {:else if s.phase === 'mapping'}
+              {:else if phase === 'mapping'}
                 <span class="w-1.5 h-1.5 rounded-full animate-pulse-dot" style:background="var(--color-emos-good)"></span>
               {/if}
-              {PHASE_LABEL[s.phase]}
+              {phase === 'discarding' ? phase : PHASE_LABEL[s.phase]}
             </span>
-            <span class="pill">{s.environment}</span>
+            {#if s.environment}<span class="pill">{s.environment}</span>{/if}
             <span class="text-xs text-emos-text-3 ml-1 tabular-nums">
               {formatDuration(s.started_at, s.ended_at ?? new Date(now))}
             </span>
@@ -193,8 +204,14 @@
         {/if}
       </div>
 
-      <div class="status mt-5" data-phase={s.phase} role="status">
-        {#if s.phase === 'starting'}
+      <div class="status mt-5" data-phase={phase} role="status">
+        {#if phase === 'discarding'}
+          <Loader2 size={20} class="animate-spin shrink-0" />
+          <div>
+            <div class="headline">Discarding the map</div>
+            <p>Mapping is stopping. What it has built is then removed.</p>
+          </div>
+        {:else if s.phase === 'starting'}
           <Loader2 size={20} class="animate-spin shrink-0" />
           <div>
             <div class="headline">Starting mapping</div>
@@ -226,8 +243,12 @@
           <div>
             <div class="headline">Map saved</div>
             <p>
-              <span class="font-mono">{s.map}</span> is with this robot's maps. Make it active for
-              recipes to load it.
+              {#if inStore?.active}
+                <span class="font-mono">{s.map}</span> is this robot's active map.
+              {:else}
+                <span class="font-mono">{s.map}</span> is with this robot's maps. Make it active for
+                recipes to load it.
+              {/if}
             </p>
             {#if s.map}
               <a class="btn btn-primary mt-3" use:link href={'/maps/' + encodeURIComponent(s.map)}>Open the map</a>
@@ -274,7 +295,7 @@
     {/if}
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-      {#if hasPicture || !ended}
+      {#if showPicture}
         <div class="surface overflow-hidden lg:col-span-2">
           <div class="picture">
             {#if hasPicture && s.map}
@@ -300,22 +321,22 @@
         </div>
       {/if}
 
-      <div class="surface p-6 space-y-5" class:lg:col-span-3={ended && !hasPicture}>
+      <div class="surface p-6 space-y-5" class:lg:col-span-3={!showPicture}>
         {#if !ended}
           <div>
             <div class="text-sm font-medium">
               {s.phase === 'starting' || s.phase === 'settling' ? 'Before driving' : 'While driving'}
             </div>
             <ul class="advice mt-2">
-              {#each s.phase === 'starting' || s.phase === 'settling' ? BEFORE_DRIVING : WHILE_DRIVING as line (line)}
-                <li>{line}</li>
-              {/each}
+              {#each advice as line (line)}<li>{line}</li>{/each}
             </ul>
           </div>
         {/if}
         <div class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
-          <div class="text-emos-text-3">environment</div>
-          <div>{s.environment}</div>
+          {#if s.environment}
+            <div class="text-emos-text-3">environment</div>
+            <div>{s.environment}</div>
+          {/if}
           <div class="text-emos-text-3">started</div>
           <div>{new Date(s.started_at).toLocaleString()}</div>
           {#if s.ended_at}

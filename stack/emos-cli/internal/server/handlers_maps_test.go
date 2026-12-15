@@ -141,7 +141,8 @@ func TestAStoreThatCannotBeReadIsSaidSo(t *testing.T) {
 func TestMapsListsTheStoreNewestFirst(t *testing.T) {
 	s, store := newMapsServer(t, nativeMappingDescribe)
 	// An empty store lists as an empty array, never null.
-	if rec := get(t, s, "/maps"); rec.Body.String() != `{"manage":true,"maps":[]}`+"\n" {
+	if rec := get(t, s, "/maps"); rec.Body.String() !=
+		`{"kind":"native","manage":true,"environments":["indoor","outdoor"],"maps":[]}`+"\n" {
 		t.Fatalf("an empty store: %s", rec.Body.String())
 	}
 
@@ -393,6 +394,7 @@ apply)
 unpack)
 	name=$(basename "$3" .zip); mkdir "` + store + `/$name" && cp "$3" "` + store + `/$name/handed.zip" ;;
 pack)
+	case "$4" in */broken) echo "zip: no space left" >&2; echo "packed broken"; exit 0 ;; esac
 	printf 'packed %s' "$(basename "$4")" > "$3/$(basename "$4").zip" ;;
 mapping)
 	[ "$2" = -b ] || ln -sfn "$3-20261215-120000" "` + store + `/active"
@@ -441,6 +443,20 @@ func installMapHelper(t *testing.T) {
 	}
 	t.Cleanup(func() { l.Close() })
 	go helper.Serve(l, time.Minute)
+}
+
+func TestAVendorStoreSaysWhatItsMappingTakes(t *testing.T) {
+	for declared, want := range map[string]string{
+		``: `{"kind":"vendor","manage":true,"maps":[]}`,
+		`"environments": {"outdoor": ["-o"], "indoor": ["-i"]}, "area_limit_m": 50.0, `: `{"kind":"vendor","manage":true,` +
+			`"environments":["indoor","outdoor"],"area_limit_m":50,"maps":[]}`,
+	} {
+		s, _ := newMapsServer(t, strings.Replace(vendorMappingDescribe(t.TempDir()), `"start"`, declared+`"start"`, 1))
+		installMapHelper(t)
+		if rec := get(t, s, "/maps"); rec.Body.String() != want+"\n" {
+			t.Errorf("declared %q: %s", declared, rec.Body.String())
+		}
+	}
 }
 
 func TestAVendorStoreIsChangedThroughItsHelper(t *testing.T) {
@@ -546,6 +562,13 @@ func TestAVendorStoreIsChangedThroughItsHelper(t *testing.T) {
 	}
 	if got := rec.Header().Get("Content-Disposition"); got != "attachment; filename=yard.zip" {
 		t.Errorf("Content-Disposition = %q", got)
+	}
+	// A tool that reports success and leaves no archive: what it said last is
+	// not why.
+	rec = get(t, s, "/maps/broken/archive")
+	if msg := rec.Body.String(); rec.Code != http.StatusInternalServerError ||
+		!strings.Contains(msg, "no archive appeared") || strings.Contains(msg, "packed broken") {
+		t.Errorf("a download without an archive = %d %s", rec.Code, msg)
 	}
 	if left, _ := os.ReadDir(config.MapArchivesDir); len(left) != 0 {
 		t.Errorf("%d entries left beside the exported archives", len(left))

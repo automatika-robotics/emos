@@ -1,6 +1,7 @@
 // What the Maps pages share: how a map's size and a download's size read, and
 // the map actions that need a confirmation or a browser download.
 
+import { get, writable } from 'svelte/store';
 import { api, ApiException, type MapGrid, type MapInfo } from './api';
 import { confirm as confirmDialog } from './dialog';
 
@@ -21,14 +22,44 @@ export function formatBytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} kB`;
 }
 
-/** Has the browser save the map's archive. The server names the file. */
-export async function downloadMap(name: string): Promise<void> {
+/** The download of a map that the robot's own software packs, while it runs. */
+export const vendorDownload = writable<{ map: string; doing: 'Packing' | 'Downloading' } | null>(null);
+
+function saveAs(href: string, filename: string): void {
   const a = document.createElement('a');
-  a.href = await api.mapArchiveURL(name);
-  a.download = '';
+  a.href = href;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+/** The file name in a Content-Disposition header, or ''. */
+function sentName(header: string | null): string {
+  const encoded = header?.match(/filename\*=utf-8''([^;]+)/i);
+  if (encoded) return decodeURIComponent(encoded[1]);
+  return header?.match(/filename="?([^";]+)/i)?.[1] ?? '';
+}
+
+/**
+ * Has the browser save the map's archive. The server names the file.
+ *
+ * A vendor's software packs the map first. The page waits for that file
+ * itself, so it can show that it is being packed, and why packing failed.
+ */
+export async function downloadMap(name: string, vendor: boolean): Promise<void> {
+  if (!vendor) return saveAs(await api.mapArchiveURL(name), '');
+  if (get(vendorDownload)) return;
+  vendorDownload.set({ map: name, doing: 'Packing' });
+  try {
+    const answer = await api.mapArchive(name);
+    vendorDownload.set({ map: name, doing: 'Downloading' });
+    const url = URL.createObjectURL(await answer.blob());
+    saveAs(url, sentName(answer.headers.get('Content-Disposition')) || name);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000); // the browser is still saving it
+  } finally {
+    vendorDownload.set(null);
+  }
 }
 
 /** Asks before a map is deleted, which cannot be undone. */

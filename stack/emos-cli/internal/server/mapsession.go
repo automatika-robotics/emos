@@ -70,11 +70,11 @@ type MapSession struct {
 	err      string
 	hint     string
 	endedAt  time.Time
-	run      *mapping.NativeRun // nil until the environment is ready
-	discard  bool               // asked to be discarded
-	closing  bool               // ending: takes no more requests
-	changed  chan struct{}      // closed, and replaced, at every change
-	stop     chan struct{}      // closed to stop a session that has no run yet
+	run      *mapping.Run  // nil until the environment is ready
+	discard  bool          // asked to be discarded
+	closing  bool          // ending: takes no more requests
+	changed  chan struct{} // closed, and replaced, at every change
+	stop     chan struct{} // closed to stop a session that has no run yet
 }
 
 func newMapSession(body startMapSessionBody, logPath string) *MapSession {
@@ -153,13 +153,17 @@ func (ms *MapSession) view() MapSessionView {
 
 // attach hands the session its run. One stopped while its environment was
 // being prepared has nothing to map.
-func (ms *MapSession) attach(run *mapping.NativeRun) {
+func (ms *MapSession) attach(run *mapping.Run) {
 	ms.mu.Lock()
 	defer ms.mu.Unlock()
 	ms.run = run
 	select {
 	case <-ms.stop:
-		run.Cancel()
+		if ms.discard {
+			run.Discard()
+		} else {
+			run.Cancel()
+		}
 	default:
 	}
 }
@@ -207,7 +211,7 @@ func (ms *MapSession) giveUp() error {
 	ms.discard = true
 	closeOnce(ms.stop)
 	if ms.run != nil {
-		ms.run.Cancel()
+		ms.run.Discard()
 	}
 	return nil
 }

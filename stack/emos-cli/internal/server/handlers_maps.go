@@ -205,9 +205,17 @@ func writeMapErr(w http.ResponseWriter, err error) {
 func (s *Server) writeToolErr(w http.ResponseWriter, err error, said *bytes.Buffer) {
 	if out := strings.TrimSpace(said.String()); out != "" {
 		s.log.Error("the robot's mapping tool failed", "error", err, "output", out)
-		err = fmt.Errorf("%w: %s", err, out[strings.LastIndexByte(out, '\n')+1:])
 	}
-	writeMapErr(w, err)
+	writeMapErr(w, withLastLine(err, said))
+}
+
+// withLastLine adds the last line a failed tool printed to its error.
+func withLastLine(err error, said *bytes.Buffer) error {
+	out := strings.TrimSpace(said.String())
+	if out == "" {
+		return err
+	}
+	return fmt.Errorf("%w: %s", err, out[strings.LastIndexByte(out, '\n')+1:])
 }
 
 func (s *Server) handleMapGet(w http.ResponseWriter, r *http.Request) {
@@ -258,6 +266,12 @@ func (s *Server) handleMapImage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMapUse(w http.ResponseWriter, r *http.Request) {
 	decl, m, ok := s.manageMap(w, r)
 	if !ok {
+		return
+	}
+	if decl.Kind == mapping.KindVendor && s.mapSessions.active() != nil {
+		// A vendor's tool restarts localization on the map it makes active.
+		writeErr(w, http.StatusConflict, codeConflict,
+			"The robot is mapping. Save or discard the mapping session before making a map active.")
 		return
 	}
 	var said bytes.Buffer

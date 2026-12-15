@@ -306,7 +306,7 @@ func reportDebug(dir string) {
 
 // waitOut holds the operator while the run is in phase. It reports whether the
 // operator interrupted instead.
-func waitOut(sigs <-chan os.Signal, run *mapping.NativeRun, phase mapping.Phase) (interrupted bool) {
+func waitOut(sigs <-chan os.Signal, run *mapping.Run, phase mapping.Phase) (interrupted bool) {
 	for {
 		state, changed := run.Watch()
 		if state.Phase != phase {
@@ -328,7 +328,7 @@ type runWarnings struct {
 }
 
 // followWarnings prints the run's warnings as they come, until it ends.
-func followWarnings(run *mapping.NativeRun) *runWarnings {
+func followWarnings(run *mapping.Run) *runWarnings {
 	w := &runWarnings{done: make(chan struct{})}
 	go func() {
 		defer close(w.done)
@@ -407,7 +407,14 @@ func runVendorMapNew(decl *mapping.Declaration, name, env string) error {
 	}
 	if err != nil {
 		ui.Error(err.Error())
+	}
+	if session.StopErr != nil {
+		ui.Warn("The robot's stop command failed, so the robot may still be mapping.")
+		ui.Faint("Stop it by hand: " + session.StopCommand())
+	} else if err != nil {
 		ui.Faint("The robot may still be finishing. Check with 'emos map list'.")
+	}
+	if err != nil {
 		return fmt.Errorf("mapping did not complete")
 	}
 	reportSaved(built)

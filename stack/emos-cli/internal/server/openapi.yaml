@@ -343,7 +343,7 @@ paths:
           schema: { type: string }
       responses:
         "204": { description: active }
-        "409": { description: the map has no occupancy grid, or the robot needs `emos map setup` first }
+        "409": { description: "the map has no occupancy grid, the robot needs `emos map setup` first, or it is mapping with its own software" }
   /maps/{name}/archive:
     get:
       summary: Download a map as the archive `emos map export` makes (single-use ticket via ?ticket=)
@@ -364,31 +364,36 @@ paths:
       responses:
         "200": { description: ok }
     post:
-      summary: Start a mapping session on a robot whose maps EMOS builds itself
+      summary: Start a mapping session, run by EMOS or by the robot's own software
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [name, environment]
+              required: [name]
               properties:
                 name: { type: string }
                 environment:
                   type: string
                   enum: [indoor, outdoor]
+                  description: Required, except on a robot whose own software has no such setting, where it is ignored.
                 debug:
                   type: boolean
-                  description: Also record the raw LiDAR and IMU data with the map. It is large.
+                  description: >
+                    Also record the raw LiDAR and IMU data with the map. It is large. Ignored on a robot that
+                    maps with its own software.
                 rmw:
                   type: string
                   enum: [rmw_zenoh_cpp, rmw_fastrtps_cpp]
-                  description: Omit to leave RMW_IMPLEMENTATION as the daemon's environment has it, or ROS's default.
+                  description: >
+                    Omit to leave RMW_IMPLEMENTATION as the daemon's environment has it, or ROS's default.
+                    Ignored on a robot that maps with its own software.
       responses:
         "202": { description: accepted; the session starts in the background }
         "404": { description: no robot plugin is installed, or it declares no mapping support; the message says which }
-        "409": { description: a mapping session or a recipe is running, or plugins are being installed, updated or removed }
-        "501": { description: this robot maps with its own software, or EMOS is installed in a container }
+        "409": { description: "a mapping session or a recipe is running, plugins are being installed, updated or removed, or the robot needs `emos map setup` first; the message says which" }
+        "501": { description: "EMOS builds this robot's maps and is installed in a container, or the plugin does not declare how to start and stop the robot's own software" }
   /mapping/sessions/{id}:
     get:
       summary: A mapping session
@@ -396,6 +401,7 @@ paths:
         `phase` is starting, settling (the robot has to stand still), mapping or saving, and ends as
         saved, failed or discarded. `map` names the map in the store once the session has made its
         directory; `/maps/{map}/image` is its picture so far, redrawn at `progress.updated_at`.
+        A robot that maps with its own software has no settling, `tracking` or `progress`.
         A failed session says why in `error`, and what to check in `hint` when there is something.
       parameters:
         - in: path

@@ -148,6 +148,8 @@ type VendorSession struct {
 	run    Runner
 	name   string
 	before map[string]bool
+	// StopErr is how the last stop command failed, whether or not a map appeared.
+	StopErr error
 }
 
 // StartVendor begins a mapping session run by the robot's own software.
@@ -189,14 +191,18 @@ func (s *VendorSession) Stop(ctx context.Context) (*Map, error) {
 	d := s.decl
 	var lastErr error
 	for attempt := 0; attempt <= d.Vendor.StopRetries; attempt++ {
-		if err := s.run(VerbStop, Values{Name: s.name}); err != nil {
-			lastErr = err
+		if s.StopErr = s.run(VerbStop, Values{Name: s.name}); s.StopErr != nil {
+			lastErr = s.StopErr
 		}
 		m, err := s.await(ctx, stopTimeout)
 		if err != nil {
 			return nil, ErrStopInterrupted
 		}
 		if m != nil {
+			// A directory made at the start does not show that anything was saved.
+			if s.StopErr != nil && m.Grid == "" {
+				return m, fmt.Errorf("stop mapping: %w", s.StopErr)
+			}
 			return m, nil
 		}
 	}

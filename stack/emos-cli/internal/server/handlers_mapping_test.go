@@ -380,13 +380,17 @@ func TestMappingSessionStartRefusals(t *testing.T) {
 	})
 	t.Run("a robot that maps with its own software", func(t *testing.T) {
 		s, _ := newMapsServer(t, vendorMappingDescribe(t.TempDir()))
+		rec := post(s, officeIndoor)
+		var apiErr APIError
+		jsonBody(t, rec, &apiErr)
+		if rec.Code != http.StatusConflict || !strings.Contains(apiErr.Message, "emos map setup") {
+			t.Errorf("without its helper = %d %q, want 409 saying to set it up", rec.Code, apiErr.Message)
+		}
+	})
+	t.Run("a robot whose plugin cannot start its software", func(t *testing.T) {
+		s, _ := newMapsServer(t, `{"role": "robot", "mapping": {"kind": "vendor", "store": "/maps", "host": "local"}}`)
 		if rec := post(s, officeIndoor); rec.Code != http.StatusNotImplemented {
 			t.Errorf("status = %d, want 501", rec.Code)
-		}
-		// Its maps can be changed from here once the helper is in.
-		installMapHelper(t)
-		if rec := post(s, officeIndoor); rec.Code != http.StatusNotImplemented {
-			t.Errorf("with the helper, status = %d, want 501", rec.Code)
 		}
 	})
 	t.Run("a container install", func(t *testing.T) {
@@ -672,5 +676,184 @@ func TestShutdownStopsASessionThatIsStillStarting(t *testing.T) {
 
 	if got := mapSession(t, s, started.ID); got.Phase != "failed" || got.EndedAt == nil {
 		t.Errorf("the session ended %s (%s)", got.Phase, got.Error)
+	}
+}
+
+// newVendorMappingServer returns a test server on a robot that maps with its
+// own software, its helper installed, the robot's map store, and what its
+// tool was run with so far. Its start command leaves the active map alone.
+func newVendorMappingServer(t *testing.T) (*Server, string, func() string) {
+	t.Helper()
+	store := t.TempDir()
+	s, _ := newMapsServer(t, strings.Replace(vendorMappingDescribe(store), `"start": ["sudo", "drmap", "mapping",`,
+		`"environments": {"indoor": ["-i"], "outdoor": ["-o"]}, "start": ["sudo", "drmap", "mapping", "-b",`, 1))
+	calls := vendorTool(t, store)
+	installMapHelper(t)
+	return s, store, func() string {
+		data, _ := os.ReadFile(calls)
+		return string(data)
+	}
+}
+
+func TestAVendorMappingSessionGoesFromStartToASavedMap(t *testing.T) {
+	s, store, ran := newVendorMappingServer(t)
+	addMap(t, store, "site-a", true)
+	must(t, os.Symlink("site-a", filepath.Join(store, "active")))
+
+	started := startMapSession(t, s, map[string]any{"name": "yard", "environment": "outdoor", "debug": true})
+	if started.Phase != "starting" || started.Environment != "outdoor" || started.Debug {
+		t.Errorf("started = %+v", started)
+	}
+	view := waitForPhase(t, s, started.ID, "mapping")
+	if view.Map != "yard-20261215-120000" || view.Progress != nil || len(view.Warnings) != 0 {
+		t.Errorf("mapping = %+v", view)
+	}
+
+	// The map being built is the session's to remove, and the robot must not
+	// start localizing on another one.
+	for _, req := range []struct{ method, path string }{
+		{http.MethodDelete, "/maps/" + view.Map}, {http.MethodPost, "/maps/site-a/use"},
+		{http.MethodPost, "/mapping/sessions"},
+	} {
+		body := []byte(nil)
+		if req.path == "/mapping/sessions" {
+			body = []byte(`{"name": "second", "environment": "indoor"}`)
+		}
+		if rec := send(t, s, req.method, req.path, body); rec.Code != http.StatusConflict {
+			t.Errorf("%s %s while mapping = %d, want 409: %s", req.method, req.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	if rec := sessionRequest(t, s, http.MethodPost, started.ID+"/save"); rec.Code != http.StatusAccepted {
+		t.Fatalf("save = %d: %s", rec.Code, rec.Body.String())
+	}
+	view = waitForSessionEnd(t, s, started.ID, "saved")
+	if view.Map != "yard-20261215-120000" || view.Error != "" || len(view.Warnings) != 0 {
+		t.Errorf("saved = %+v", view)
+	}
+	if want := "mapping -b -n yard -o\nstop_mapping\n"; ran() != want {
+		t.Errorf("the tool was run with %q, want %q", ran(), want)
+	}
+	if target, _ := os.Readlink(filepath.Join(store, "active")); target != "site-a" {
+		t.Errorf("the active map is %q, want site-a", target)
+	}
+	if log, _ := os.ReadFile(view.LogPath); !strings.Contains(string(log), "preparing yard\n") {
+		t.Errorf("the tool's output is not in the session's log:\n%s", log)
+	}
+}
+
+func TestDiscardingAVendorMappingSessionStopsItAndRemovesItsMap(t *testing.T) {
+	for name, phase := range map[string]string{"yard": "mapping", "slow": "starting"} {
+		t.Run("while "+phase, func(t *testing.T) {
+			s, store, ran := newVendorMappingServer(t)
+			started := startMapSession(t, s, map[string]any{"name": name, "environment": "indoor"})
+			if phase == "starting" {
+				waitForLog(t, started.LogPath, "preparing slow")
+			}
+			waitForPhase(t, s, started.ID, phase)
+			if rec := sessionRequest(t, s, http.MethodDelete, started.ID); rec.Code != http.StatusAccepted {
+				t.Fatalf("discard = %d: %s", rec.Code, rec.Body.String())
+			}
+			view := waitForSessionEnd(t, s, started.ID, "discarded")
+			if view.Map != "" || view.Error != "" {
+				t.Errorf("discarded = %+v", view)
+			}
+			if left, _ := os.ReadDir(store); len(left) != 0 {
+				t.Errorf("the store still holds %v", left)
+			}
+			if !strings.HasSuffix(ran(), "stop_mapping\n") {
+				t.Errorf("the tool was run with %q, want it stopped", ran())
+			}
+		})
+	}
+}
+
+func TestAVendorSessionThatMadeItsMapActiveCannotRemoveIt(t *testing.T) {
+	// A tool that makes a map active as it starts to build it.
+	store := t.TempDir()
+	s, _ := newMapsServer(t, vendorMappingDescribe(store))
+	vendorTool(t, store)
+	installMapHelper(t)
+
+	// Its plugin declares no environments, so what the page sent is dropped.
+	started := startMapSession(t, s, officeIndoor)
+	if started.Environment != "" {
+		t.Errorf("environment = %q on a robot without the setting", started.Environment)
+	}
+	waitForPhase(t, s, started.ID, "mapping")
+	sessionRequest(t, s, http.MethodDelete, started.ID)
+	view := waitForSessionEnd(t, s, started.ID, "discarded")
+	if view.Map != "office-20261215-120000" || !strings.Contains(view.Error, "is the active map") {
+		t.Errorf("discarded = %+v", view)
+	}
+}
+
+func TestAVendorMappingSessionSaysWhatWentWrong(t *testing.T) {
+	t.Run("the start command", func(t *testing.T) {
+		s, _, ran := newVendorMappingServer(t)
+		started := startMapSession(t, s, map[string]any{"name": "no-lidar", "environment": "indoor"})
+		view := waitForSessionEnd(t, s, started.ID, "failed")
+		if !strings.HasPrefix(view.Error, "start mapping: ") || !strings.HasSuffix(view.Error, "drmap: the LiDAR is silent") {
+			t.Errorf("error = %q", view.Error)
+		}
+		if strings.Contains(ran(), "stop_mapping") {
+			t.Error("a start that failed was stopped")
+		}
+	})
+	t.Run("the stop command", func(t *testing.T) {
+		s, _, _ := newVendorMappingServer(t)
+		started := startMapSession(t, s, map[string]any{"name": "unstopped", "environment": "indoor"})
+		waitForPhase(t, s, started.ID, "mapping")
+		sessionRequest(t, s, http.MethodPost, started.ID+"/save")
+		view := waitForSessionEnd(t, s, started.ID, "failed")
+		if !strings.HasSuffix(view.Error, "drmap: the mapper did not answer") ||
+			len(view.Warnings) != 1 || !strings.Contains(view.Warnings[0], "may still be mapping") {
+			t.Errorf("failed = %q, warnings %q", view.Error, view.Warnings)
+		}
+	})
+	t.Run("the stop command of a discarded session", func(t *testing.T) {
+		s, _, _ := newVendorMappingServer(t)
+		started := startMapSession(t, s, map[string]any{"name": "unstopped", "environment": "indoor"})
+		waitForPhase(t, s, started.ID, "mapping")
+		sessionRequest(t, s, http.MethodDelete, started.ID)
+		view := waitForSessionEnd(t, s, started.ID, "discarded")
+		if !strings.HasPrefix(view.Error, "stop mapping: ") || len(view.Warnings) != 1 {
+			t.Errorf("discarded = %q, warnings %q", view.Error, view.Warnings)
+		}
+	})
+	t.Run("a map without a grid", func(t *testing.T) {
+		s, _, _ := newVendorMappingServer(t)
+		started := startMapSession(t, s, map[string]any{"name": "no-grid", "environment": "indoor"})
+		waitForPhase(t, s, started.ID, "mapping")
+		sessionRequest(t, s, http.MethodPost, started.ID+"/save")
+		view := waitForSessionEnd(t, s, started.ID, "saved")
+		if len(view.Warnings) != 1 || !strings.Contains(view.Warnings[0], "no occupancy grid") {
+			t.Errorf("warnings = %q", view.Warnings)
+		}
+	})
+}
+
+func TestShutdownStopsAVendorsSoftware(t *testing.T) {
+	for name, phase := range map[string]string{"yard": "mapping", "slow": "starting"} {
+		t.Run("while "+phase, func(t *testing.T) {
+			s, store, ran := newVendorMappingServer(t)
+			started := startMapSession(t, s, map[string]any{"name": name, "environment": "indoor"})
+			if phase == "starting" {
+				waitForLog(t, started.LogPath, "preparing slow")
+			}
+			waitForPhase(t, s, started.ID, phase)
+
+			s.drainRuns(20 * time.Second)
+
+			if got := mapSession(t, s, started.ID); got.Phase != "saved" {
+				t.Errorf("the session ended %s (%s), want saved", got.Phase, got.Error)
+			}
+			if !strings.HasSuffix(ran(), "stop_mapping\n") {
+				t.Errorf("the tool was run with %q, want it stopped", ran())
+			}
+			if _, err := os.Stat(filepath.Join(store, name+"-20261215-120000", "occ_grid.yaml")); err != nil {
+				t.Errorf("the map was not saved: %v", err)
+			}
+		})
 	}
 }

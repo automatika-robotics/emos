@@ -66,7 +66,8 @@ func (s *Server) handleMapSessionGet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleMapSessionStart starts a mapping session EMOS runs itself.
+// handleMapSessionStart starts a mapping session, run by EMOS or by the
+// robot's own software.
 func (s *Server) handleMapSessionStart(w http.ResponseWriter, r *http.Request) {
 	var body startMapSessionBody
 	if err := decodeJSON(r, &body); err != nil {
@@ -78,12 +79,17 @@ func (s *Server) handleMapSessionStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if decl.Kind != mapping.KindNative {
-		writeErr(w, http.StatusNotImplemented, codeUnsupported,
-			"This robot maps with its own software. Start a map with 'emos map new' in a terminal on the robot.")
-		return
-	}
-	if mapping.NativeSupported(cfg.Mode) != nil {
+	if decl.Kind == mapping.KindVendor {
+		if err := decl.CanStart(); err != nil {
+			writeErr(w, http.StatusNotImplemented, codeUnsupported, err.Error())
+			return
+		}
+		if !refuseUnmanaged(w, decl) {
+			return
+		}
+		// Both are for sessions EMOS runs itself.
+		body.Debug, body.RMW = false, ""
+	} else if mapping.NativeSupported(cfg.Mode) != nil {
 		writeErr(w, http.StatusNotImplemented, codeUnsupported,
 			"EMOS builds this robot's maps itself, which a container install cannot do in this version. "+
 				"Map from a pixi or native EMOS install on the robot.")
@@ -93,7 +99,10 @@ func (s *Server) handleMapSessionStart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, codeBadRequest, err.Error())
 		return
 	}
-	if !slices.Contains(mapping.Environments, body.Environment) {
+	if choices := decl.EnvironmentChoices(); len(choices) == 0 {
+		// The robot's own software has no such setting.
+		body.Environment = ""
+	} else if !slices.Contains(choices, body.Environment) {
 		writeErr(w, http.StatusBadRequest, codeBadRequest, "invalid environment")
 		return
 	}
@@ -156,6 +165,25 @@ func (s *Server) runMapSession(ms *MapSession, cfg *config.EMOSConfig, decl *map
 		}
 	}
 
+	if decl.Kind == mapping.KindVendor {
+		if err := checkpoint("starting the robot's own mapping software"); err != nil {
+			fail(err)
+			return
+		}
+		tool := func(verb mapping.Verb, v mapping.Values) error {
+			var said bytes.Buffer
+			step("running the robot's %s command", verb)
+			err := mapping.HelperRunner(decl, mapping.HelperSocket, io.MultiWriter(logf, &said))(verb, v)
+			if err != nil {
+				err = withLastLine(err, &said)
+				step("ERROR: %s", err)
+			}
+			return err
+		}
+		s.followMapSession(ms, decl, decl.BeginVendor(ms.Name, ms.Environment, tool))
+		return
+	}
+
 	step("preparing mapping: name=%s, environment=%s, rmw=%s", ms.Name, ms.Environment, runner.RMWLabel(ms.RMW))
 	prepared, err := runner.Prepare(cfg, ms.RMW, nil, checkpoint)
 	if err != nil {
@@ -178,7 +206,11 @@ func (s *Server) runMapSession(ms *MapSession, cfg *config.EMOSConfig, decl *map
 	}
 
 	opts := mapping.NativeOptions{Env: ms.Environment, Debug: ms.Debug}
-	run := decl.BeginNative(cfg.Plugin.EntryPoint, ms.Name, opts, start, logf)
+	s.followMapSession(ms, decl, decl.BeginNative(cfg.Plugin.EntryPoint, ms.Name, opts, start, logf))
+}
+
+// followMapSession records where run has got to, until it has ended.
+func (s *Server) followMapSession(ms *MapSession, decl *mapping.Declaration, run *mapping.Run) {
 	ms.attach(run)
 	for {
 		state, changed := run.Watch()
@@ -193,7 +225,7 @@ func (s *Server) runMapSession(ms *MapSession, cfg *config.EMOSConfig, decl *map
 
 // endMapSession records how a session ended. A discarded one leaves no
 // directory, whatever it had got to.
-func (s *Server) endMapSession(ms *MapSession, decl *mapping.Declaration, run *mapping.NativeRun, state mapping.RunState) {
+func (s *Server) endMapSession(ms *MapSession, decl *mapping.Declaration, run *mapping.Run, state mapping.RunState) {
 	discard := ms.close()
 	phase, dir, problem, hint := string(state.Phase), state.Dir, "", ""
 	if state.Err != nil {
@@ -204,13 +236,19 @@ func (s *Server) endMapSession(ms *MapSession, decl *mapping.Declaration, run *m
 	}
 	switch {
 	case discard:
-		phase, problem, hint = mapPhaseDiscarded, "", ""
+		phase, hint = mapPhaseDiscarded, ""
+		// Software of the robot's own that did not stop is still mapping.
+		if decl.Kind == mapping.KindNative || run == nil {
+			problem = ""
+		}
 		if dir == "" {
 			break
 		}
 		var missing *mapping.ErrNoSuchMap
-		if err := decl.Remove(filepath.Base(dir), nil); err != nil && !errors.As(err, &missing) {
-			problem = "the session's directory could not be removed: " + err.Error()
+		var said bytes.Buffer
+		err := decl.Remove(filepath.Base(dir), mapping.HelperRunner(decl, mapping.HelperSocket, &said))
+		if err != nil && !errors.As(err, &missing) {
+			problem = "the session's directory could not be removed: " + withLastLine(err, &said).Error()
 		} else {
 			dir = ""
 		}
@@ -218,6 +256,9 @@ func (s *Server) endMapSession(ms *MapSession, decl *mapping.Declaration, run *m
 		if err := run.SaveLog(ms.LogPath); err != nil {
 			s.log.Warn("mapping: the session's log was not kept with the map", "err", err)
 		}
+	case state.Map != nil && state.Map.Grid == "":
+		state.Warnings = append(state.Warnings, "The map has no occupancy grid yet, so a recipe cannot load it. "+
+			"The robot may still be processing it.")
 	}
 	ms.finish(phase, dir, problem, hint, state)
 	s.log.Info("mapping session ended", "id", ms.ID, "name", ms.Name, "phase", phase)

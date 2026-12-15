@@ -394,6 +394,19 @@ unpack)
 	name=$(basename "$3" .zip); mkdir "` + store + `/$name" && cp "$3" "` + store + `/$name/handed.zip" ;;
 pack)
 	printf 'packed %s' "$(basename "$4")" > "$3/$(basename "$4").zip" ;;
+mapping)
+	[ "$2" = -b ] || ln -sfn "$3-20261215-120000" "` + store + `/active"
+	[ "$2" = -b ] && shift
+	echo "preparing $3"
+	case "$3" in
+	slow) sleep 1 ;;
+	no-lidar) echo "drmap: the LiDAR is silent" >&2; exit 4 ;;
+	esac
+	mkdir "` + store + `/$3-20261215-120000" && echo "$3" > "` + bin + `/mapping" ;;
+stop_mapping)
+	name=$(cat "` + bin + `/mapping"); dir="` + store + `/$name-20261215-120000"
+	[ "$name" = no-grid ] || [ "$name" = unstopped ] || printf 'image: occ_grid.pgm\nresolution: 0.05\norigin: [0.0, 0.0, 0.0]\n' > "$dir/occ_grid.yaml"
+	[ "$name" != unstopped ] || { echo "drmap: the mapper did not answer" >&2; exit 5; } ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(bin, "drmap"), []byte(script), 0o755); err != nil {

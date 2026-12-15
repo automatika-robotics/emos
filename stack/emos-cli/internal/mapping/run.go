@@ -53,13 +53,14 @@ var trackingTimeout = 60 * time.Second
 // killGrace is how long a killed session gets to be gone.
 var killGrace = 5 * time.Second
 
-// NativeRun follows a mapping session EMOS runs itself from its start to its
-// end, for whoever shows it to the operator.
-type NativeRun struct {
+// Run follows a mapping session from its start to its end, for whoever shows
+// it to the operator.
+type Run struct {
 	mu      sync.Mutex
 	state   RunState
 	changed chan struct{} // closed, and replaced, at every change
 	session *NativeSession
+	vendor  bool // the robot's own software maps
 
 	save     chan struct{} // closed by Save
 	saveOnce sync.Once
@@ -69,18 +70,36 @@ type NativeRun struct {
 
 // BeginNative starts a mapping session as StartNative does, and follows it to
 // its end. It returns at once, with the run in PhaseStarting.
-func (d *Declaration) BeginNative(entryPoint, name string, opts NativeOptions, start Starter, out io.Writer) *NativeRun {
+func (d *Declaration) BeginNative(entryPoint, name string, opts NativeOptions, start Starter, out io.Writer) *Run {
+	return d.begin(func(ctx context.Context, r *Run) (*Map, error) {
+		return r.followNative(ctx, d, entryPoint, name, opts, start, out)
+	})
+}
+
+// BeginVendor starts a mapping session as StartVendor does, and follows it to
+// its end. It returns at once, with the run in PhaseStarting.
+//
+// The robot's own software can only be started and stopped, so however the
+// run is ended, the declared stop is run.
+func (d *Declaration) BeginVendor(name, env string, run Runner) *Run {
+	return d.begin(func(ctx context.Context, r *Run) (*Map, error) {
+		return r.followVendor(ctx, d, name, env, run)
+	})
+}
+
+func (d *Declaration) begin(follow func(context.Context, *Run) (*Map, error)) *Run {
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &NativeRun{
+	r := &Run{
 		state:   RunState{Phase: PhaseStarting},
 		changed: make(chan struct{}),
+		vendor:  d.Kind == KindVendor,
 		save:    make(chan struct{}),
 		cancel:  cancel,
 		done:    make(chan struct{}),
 	}
 	go func() {
 		defer cancel()
-		built, err := r.follow(ctx, d, entryPoint, name, opts, start, out)
+		built, err := follow(ctx, r)
 		// Done closes with the last change, so whoever sees one sees the other.
 		r.update(func(s *RunState) {
 			s.Phase, s.Map, s.Err = PhaseSaved, built, nil
@@ -93,8 +112,9 @@ func (d *Declaration) BeginNative(entryPoint, name string, opts NativeOptions, s
 	return r
 }
 
-// follow takes the run through its phases and returns how it ended.
-func (r *NativeRun) follow(ctx context.Context, d *Declaration, entryPoint, name string, opts NativeOptions, start Starter, out io.Writer) (*Map, error) {
+// followNative takes a session EMOS runs itself through its phases and returns
+// how it ended.
+func (r *Run) followNative(ctx context.Context, d *Declaration, entryPoint, name string, opts NativeOptions, start Starter, out io.Writer) (*Map, error) {
 	session, err := d.StartNative(ctx, entryPoint, name, opts, start, out, r.warn)
 	if err != nil {
 		return nil, err
@@ -138,8 +158,38 @@ func (r *NativeRun) follow(ctx context.Context, d *Declaration, entryPoint, name
 	}
 }
 
+// followVendor takes a session of the robot's own software through its phases
+// and returns how it ended.
+func (r *Run) followVendor(ctx context.Context, d *Declaration, name, env string, run Runner) (*Map, error) {
+	session, err := d.StartVendor(name, env, run)
+	if err != nil {
+		return nil, err
+	}
+	// Some tools make the map's directory at the start, others when they save.
+	dir := ""
+	if m := d.appeared(session.before); m != nil {
+		dir = m.Path
+	}
+	r.update(func(s *RunState) { s.Phase, s.Dir = PhaseMapping, dir })
+
+	select {
+	case <-r.save:
+	case <-ctx.Done():
+	}
+	r.update(func(s *RunState) { s.Phase = PhaseSaving })
+	built, err := session.Stop(ctx)
+	if built != nil {
+		r.update(func(s *RunState) { s.Dir = built.Path })
+	}
+	if session.StopErr != nil {
+		r.warn(fmt.Sprintf("The robot's stop command failed, so the robot may still be mapping. "+
+			"To stop it, run '%s' in a terminal on the robot.", session.StopCommand()))
+	}
+	return built, err
+}
+
 // update changes the run's state and wakes whoever watches it.
-func (r *NativeRun) update(change func(*RunState)) {
+func (r *Run) update(change func(*RunState)) {
 	r.mu.Lock()
 	change(&r.state)
 	close(r.changed)
@@ -147,13 +197,13 @@ func (r *NativeRun) update(change func(*RunState)) {
 	r.mu.Unlock()
 }
 
-func (r *NativeRun) warn(line string) {
+func (r *Run) warn(line string) {
 	r.update(func(s *RunState) { s.Warnings = append(s.Warnings, line) })
 }
 
 // Watch returns the run as it is now, and a channel that closes when it next
 // changes.
-func (r *NativeRun) Watch() (RunState, <-chan struct{}) {
+func (r *Run) Watch() (RunState, <-chan struct{}) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state := r.state
@@ -162,18 +212,18 @@ func (r *NativeRun) Watch() (RunState, <-chan struct{}) {
 }
 
 // State returns the run as it is now.
-func (r *NativeRun) State() RunState {
+func (r *Run) State() RunState {
 	state, _ := r.Watch()
 	return state
 }
 
 // Done closes when the run has ended, whether or not it was asked to.
-func (r *NativeRun) Done() <-chan struct{} { return r.done }
+func (r *Run) Done() <-chan struct{} { return r.done }
 
-// Save asks the session to stop and save its map. A run that is still starting
-// has nothing to save, and is cancelled.
-func (r *NativeRun) Save() {
-	if r.State().Phase == PhaseStarting {
+// Save asks the session to stop and save its map. A native run that is still
+// starting has nothing to save, and is cancelled.
+func (r *Run) Save() {
+	if !r.vendor && r.State().Phase == PhaseStarting {
 		r.Cancel()
 		return
 	}
@@ -181,10 +231,21 @@ func (r *NativeRun) Save() {
 }
 
 // Cancel ends the run at once, without a map. One that is saving stops saving.
-func (r *NativeRun) Cancel() { r.cancel() }
+// A vendor's software is stopped, and the map it saves is not waited for.
+func (r *Run) Cancel() { r.cancel() }
+
+// Discard ends a run whose map is not wanted. A vendor's software is stopped
+// as for Save, and leaves a map in Dir for the caller to delete.
+func (r *Run) Discard() {
+	if r.vendor {
+		r.Save()
+		return
+	}
+	r.Cancel()
+}
 
 // SaveLog keeps a copy of the session's log, written at path, with the map.
-func (r *NativeRun) SaveLog(path string) error {
+func (r *Run) SaveLog(path string) error {
 	r.mu.Lock()
 	session := r.session
 	r.mu.Unlock()

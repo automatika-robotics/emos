@@ -284,7 +284,7 @@ paths:
     get:
       summary: The maps in this robot's store, newest first
       responses:
-        "200": { description: ok; `manage` says whether the maps can be changed from here }
+        "200": { description: ok; `manage` says whether the maps can be changed from here, and when they cannot `hint` says what to do on the robot first }
         "403": { description: the store cannot be read by the user EMOS runs as }
         "404": { description: no robot plugin is installed, or it declares no mapping support; the message says which }
   /maps/import:
@@ -297,8 +297,7 @@ paths:
       responses:
         "201": { description: imported }
         "400": { description: not a map archive exported by EMOS }
-        "409": { description: a map of that name is already in the store }
-        "501": { description: this robot's maps are managed by its own software }
+        "409": { description: a map of that name is already in the store, or the robot needs `emos map setup` first }
   /maps/{name}:
     get:
       summary: One map, with what its mapping session recorded
@@ -319,8 +318,7 @@ paths:
           schema: { type: string }
       responses:
         "204": { description: deleted }
-        "409": { description: it is the active map, or a mapping session is building it }
-        "501": { description: this robot's maps are managed by its own software }
+        "409": { description: it is the active map, a mapping session is building it, or the robot needs `emos map setup` first }
   /maps/{name}/image:
     get:
       summary: The map's occupancy grid as a PNG
@@ -345,8 +343,7 @@ paths:
           schema: { type: string }
       responses:
         "204": { description: active }
-        "409": { description: the map has no occupancy grid }
-        "501": { description: this robot's maps are managed by its own software }
+        "409": { description: the map has no occupancy grid, or the robot needs `emos map setup` first }
   /maps/{name}/archive:
     get:
       summary: Download a map as the archive `emos map export` makes (single-use ticket via ?ticket=)
@@ -360,7 +357,7 @@ paths:
           description: application/zip
           content:
             application/zip: {}
-        "501": { description: this robot's maps are managed by its own software }
+        "409": { description: the robot needs `emos map setup` first }
   /mapping/sessions:
     get:
       summary: The running mapping session, if there is one, then the last one that ended

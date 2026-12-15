@@ -75,7 +75,12 @@ func (s *Server) handleMapSessionStart(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := config.LoadConfig()
 	decl, ok := mapStoreOf(w, cfg)
-	if !ok || !refuseUnmanaged(w, decl) {
+	if !ok {
+		return
+	}
+	if decl.Kind != mapping.KindNative {
+		writeErr(w, http.StatusNotImplemented, codeUnsupported,
+			"This robot maps with its own software. Start a map with 'emos map new' in a terminal on the robot.")
 		return
 	}
 	if mapping.NativeSupported(cfg.Mode) != nil {

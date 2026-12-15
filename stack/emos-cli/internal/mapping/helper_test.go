@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -342,6 +343,7 @@ func TestHelperRefusesAnArchiveItCannotVouchFor(t *testing.T) {
 		{"a file for another map", "yard.zip",
 			zipOf(t, packed{name: "yard/x"}, packed{name: "a/occ_grid.yaml"}), "outside the map directory"},
 		{"a file that climbs out", "yard.zip", zipOf(t, packed{name: "yard/../../etc/cron.d/x"}), "outside the map directory"},
+		{"a file in place of the map", "yard.zip", zipOf(t, packed{name: "yard"}), "outside the map directory"},
 		{"an absolute path", "yard.zip", zipOf(t, packed{name: "/etc/cron.d/x"}), "outside the map directory"},
 		{"a link", "yard.zip", zipOf(t, packed{name: "yard/loc", body: "/etc", link: true}), "holds a link"},
 	} {
@@ -362,6 +364,38 @@ func TestHelperRefusesAnArchiveItCannotVouchFor(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(work); len(left) != 0 {
 		t.Errorf("the helper left %d entries in its work directory", len(left))
+	}
+}
+
+func TestArchiveMapNamesTheOneMapAnArchiveHolds(t *testing.T) {
+	write := func(body []byte) string {
+		path := filepath.Join(t.TempDir(), "upload.zip")
+		if err := os.WriteFile(path, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// As the vendor's tool packs a map: nested, with the directory's own entry.
+	name, err := ArchiveMap(write(zipOf(t, packed{name: "yard-20261201-100000/"},
+		packed{name: "yard-20261201-100000/occ_grid.yaml"}, packed{name: "yard-20261201-100000/.sessions/1/x"})))
+	if err != nil || name != "yard-20261201-100000" {
+		t.Fatalf("ArchiveMap = %q, %v", name, err)
+	}
+	for why, body := range map[string][]byte{
+		"not a zip":             []byte("not a zip"),
+		"empty":                 zipOf(t),
+		"two maps":              zipOf(t, packed{name: "yard/x"}, packed{name: "field/x"}),
+		"a file that climbs":    zipOf(t, packed{name: "yard/../../etc/cron.d/x"}),
+		"an absolute path":      zipOf(t, packed{name: "/etc/cron.d/x"}),
+		"a link":                zipOf(t, packed{name: "yard/loc", body: "/etc", link: true}),
+		"a name that is no map": zipOf(t, packed{name: "my yard/x"}),
+		"files at the top":      zipOf(t, packed{name: "occ_grid.yaml"}, packed{name: "occ_grid.pgm"}),
+		"one file at the top":   zipOf(t, packed{name: "occ_grid.yaml"}),
+	} {
+		var refused *ErrNotAMapArchive
+		if name, err := ArchiveMap(write(body)); !errors.As(err, &refused) {
+			t.Errorf("%s: ArchiveMap = %q, %v, want it refused", why, name, err)
+		}
 	}
 }
 

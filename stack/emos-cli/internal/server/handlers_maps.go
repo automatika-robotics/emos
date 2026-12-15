@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -25,8 +26,10 @@ const maxMapUpload = 2 << 30
 type MapsView struct {
 	// Manage says the maps can be changed from here: made active, deleted,
 	// imported and downloaded.
-	Manage bool      `json:"manage"`
-	Maps   []MapView `json:"maps"`
+	Manage bool `json:"manage"`
+	// Hint is what to do on the robot so that they can be. Empty when Manage.
+	Hint string    `json:"hint,omitempty"`
+	Maps []MapView `json:"maps"`
 }
 
 // MapView is one map in /maps.
@@ -71,10 +74,17 @@ func mapView(m *mapping.Map) MapView {
 	return view
 }
 
-// manageable reports whether the dashboard can change this robot's maps. A
-// vendor's store is changed by the vendor's own tool.
-func manageable(decl *mapping.Declaration) bool {
-	return decl.Kind == mapping.KindNative
+// manageHint is what has to be done on the robot before its maps can be
+// changed from here.
+func manageHint(decl *mapping.Declaration) string {
+	switch decl.HelperState() {
+	case mapping.HelperNotInstalled:
+		return "Run 'emos map setup' in a terminal on the robot. After that its maps can be changed from here."
+	case mapping.HelperOutOfDate:
+		return "This robot's plugin has changed how it maps. " +
+			"Run 'emos map setup' in a terminal on the robot again to change its maps from here."
+	}
+	return ""
 }
 
 func (s *Server) handleMapsList(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +97,8 @@ func (s *Server) handleMapsList(w http.ResponseWriter, r *http.Request) {
 		writeMapErr(w, err)
 		return
 	}
-	view := MapsView{Manage: manageable(decl), Maps: make([]MapView, 0, len(maps))}
+	hint := manageHint(decl)
+	view := MapsView{Manage: hint == "", Hint: hint, Maps: make([]MapView, 0, len(maps))}
 	for i := len(maps) - 1; i >= 0; i-- {
 		view.Maps = append(view.Maps, mapView(&maps[i]))
 	}
@@ -146,13 +157,13 @@ func (s *Server) manageMap(w http.ResponseWriter, r *http.Request) (*mapping.Dec
 }
 
 // refuseUnmanaged answers a request to change a store the dashboard cannot
-// change, and reports whether the request may go on.
+// change yet, and reports whether the request may go on.
 func refuseUnmanaged(w http.ResponseWriter, decl *mapping.Declaration) bool {
-	if manageable(decl) {
+	hint := manageHint(decl)
+	if hint == "" {
 		return true
 	}
-	writeErr(w, http.StatusNotImplemented, codeUnsupported,
-		"This robot's maps are managed by its own software. Use 'emos map' in a terminal on the robot.")
+	writeErr(w, http.StatusConflict, codeConflict, hint)
 	return false
 }
 
@@ -189,6 +200,16 @@ func writeMapErr(w http.ResponseWriter, err error) {
 	}
 }
 
+// writeToolErr is writeMapErr for a request a vendor's tool worked on. The
+// last line the tool printed goes into the answer, all of it into the log.
+func (s *Server) writeToolErr(w http.ResponseWriter, err error, said *bytes.Buffer) {
+	if out := strings.TrimSpace(said.String()); out != "" {
+		s.log.Error("the robot's mapping tool failed", "error", err, "output", out)
+		err = fmt.Errorf("%w: %s", err, out[strings.LastIndexByte(out, '\n')+1:])
+	}
+	writeMapErr(w, err)
+}
+
 func (s *Server) handleMapGet(w http.ResponseWriter, r *http.Request) {
 	decl, m, ok := s.findMap(w, r)
 	if !ok {
@@ -202,7 +223,7 @@ func (s *Server) handleMapGet(w http.ResponseWriter, r *http.Request) {
 		detail.Environment = record.Backend.Environment
 		detail.Robot = record.Robot.Name
 	}
-	if manageable(decl) {
+	if decl.Kind == mapping.KindNative {
 		detail.ArchiveBytes = m.ArchiveSize()
 	}
 	writeJSON(w, http.StatusOK, detail)
@@ -239,8 +260,9 @@ func (s *Server) handleMapUse(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := decl.Use(m.Name, nil); err != nil {
-		writeMapErr(w, err)
+	var said bytes.Buffer
+	if err := decl.Use(m.Name, mapping.HelperRunner(decl, mapping.HelperSocket, &said)); err != nil {
+		s.writeToolErr(w, err, &said)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -256,8 +278,9 @@ func (s *Server) handleMapDelete(w http.ResponseWriter, r *http.Request) {
 			m.Name+" is being built. Discard the mapping session to remove it.")
 		return
 	}
-	if err := decl.Remove(m.Name, nil); err != nil {
-		writeMapErr(w, err)
+	var said bytes.Buffer
+	if err := decl.Remove(m.Name, mapping.HelperRunner(decl, mapping.HelperSocket, &said)); err != nil {
+		s.writeToolErr(w, err, &said)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -270,12 +293,44 @@ func (s *Server) handleMapArchive(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition",
-		mime.FormatMediaType("attachment", map[string]string{"filename": m.Name + ".zip"}))
-	if err := decl.WriteArchive(w, m); err != nil {
-		s.log.Error("map download cut short", "map", m.Name, "error", err)
+	if decl.Kind == mapping.KindNative {
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition",
+			mime.FormatMediaType("attachment", map[string]string{"filename": m.Name + ".zip"}))
+		if err := decl.WriteArchive(w, m); err != nil {
+			s.log.Error("map download cut short", "map", m.Name, "error", err)
+		}
+		return
 	}
+
+	// A vendor's tool packs the map into a file of its own naming first.
+	dir, err := scratchDir(".download-")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, codeInternal, err.Error())
+		return
+	}
+	defer os.RemoveAll(dir)
+	var said bytes.Buffer
+	archive, err := decl.Export(m.Name, dir, false, mapping.HelperRunner(decl, mapping.HelperSocket, &said))
+	if err == nil && archive == "" {
+		err = errors.New("the robot's software ran its export, but no archive appeared")
+	}
+	if err != nil {
+		s.writeToolErr(w, err, &said)
+		return
+	}
+	w.Header().Set("Content-Disposition",
+		mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(archive)}))
+	http.ServeFile(w, r, archive)
+}
+
+// scratchDir makes a directory for one map transfer, beside the exported
+// archives. The caller removes it.
+func scratchDir(pattern string) (string, error) {
+	if err := os.MkdirAll(config.MapArchivesDir, 0o755); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(config.MapArchivesDir, pattern)
 }
 
 // handleMapImport takes an archive as the request's body and unpacks it into
@@ -285,16 +340,18 @@ func (s *Server) handleMapImport(w http.ResponseWriter, r *http.Request) {
 	if !ok || !refuseUnmanaged(w, decl) {
 		return
 	}
-	if err := os.MkdirAll(config.MapArchivesDir, 0o755); err != nil {
-		writeErr(w, http.StatusInternalServerError, codeInternal, err.Error())
-		return
-	}
-	upload, err := os.CreateTemp(config.MapArchivesDir, ".upload-*.zip")
+	dir, err := scratchDir(".upload-")
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, codeInternal, err.Error())
 		return
 	}
-	defer os.Remove(upload.Name())
+	defer os.RemoveAll(dir)
+	archive := filepath.Join(dir, "map.zip")
+	upload, err := os.Create(archive)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, codeInternal, err.Error())
+		return
+	}
 	_, err = io.Copy(upload, http.MaxBytesReader(w, r.Body, maxMapUpload))
 	if closeErr := upload.Close(); err == nil {
 		err = closeErr
@@ -308,9 +365,33 @@ func (s *Server) handleMapImport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, codeBadRequest, "the upload did not complete: "+err.Error())
 		return
 	}
-	built, err := decl.Import(upload.Name(), "", nil)
+	if decl.Kind == mapping.KindVendor {
+		// A vendor's tool names the map after the archive, and replaces a map
+		// of that name.
+		name, err := mapping.ArchiveMap(archive)
+		if err != nil {
+			writeMapErr(w, err)
+			return
+		}
+		var missing *mapping.ErrNoSuchMap
+		if _, err := decl.Find(name); !errors.As(err, &missing) {
+			if err == nil {
+				err = &mapping.ErrMapExists{Name: name}
+			}
+			writeMapErr(w, err)
+			return
+		}
+		named := filepath.Join(dir, name+".zip")
+		if err := os.Rename(archive, named); err != nil {
+			writeErr(w, http.StatusInternalServerError, codeInternal, err.Error())
+			return
+		}
+		archive = named
+	}
+	var said bytes.Buffer
+	built, err := decl.Import(archive, "", mapping.HelperRunner(decl, mapping.HelperSocket, &said))
 	if err != nil {
-		writeMapErr(w, err)
+		s.writeToolErr(w, err, &said)
 		return
 	}
 	writeJSON(w, http.StatusCreated, mapView(built))

@@ -383,6 +383,11 @@ func TestMappingSessionStartRefusals(t *testing.T) {
 		if rec := post(s, officeIndoor); rec.Code != http.StatusNotImplemented {
 			t.Errorf("status = %d, want 501", rec.Code)
 		}
+		// Its maps can be changed from here once the helper is in.
+		installMapHelper(t)
+		if rec := post(s, officeIndoor); rec.Code != http.StatusNotImplemented {
+			t.Errorf("with the helper, status = %d, want 501", rec.Code)
+		}
 	})
 	t.Run("a container install", func(t *testing.T) {
 		s, _ := newMappingServer(t, "normal")

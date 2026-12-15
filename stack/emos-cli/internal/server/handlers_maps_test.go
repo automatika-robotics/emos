@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"image/png"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/automatika-robotics/emos-cli/internal/config"
+	"github.com/automatika-robotics/emos-cli/internal/mapping"
 )
 
 const nativeMappingDescribe = `{"role": "robot", "mapping": {"kind": "native", "cloud": "lidar",
@@ -23,7 +25,8 @@ const nativeMappingDescribe = `{"role": "robot", "mapping": {"kind": "native", "
 func vendorMappingDescribe(store string) string {
 	return `{"role": "robot", "mapping": {"kind": "vendor",
 		"start": ["sudo", "drmap", "mapping", "-n", "{name}"], "stop": ["sudo", "drmap", "stop_mapping"],
-		"apply": ["sudo", "drmap", "apply", "{path}"], "store": "` + store + `", "grid": "occ_grid.yaml",
+		"apply": ["sudo", "drmap", "apply", "{path}"], "import": ["sudo", "drmap", "unpack", "-n", "{path}"],
+		"export": ["drmap", "pack", "-d", "{dest}", "{path}"], "store": "` + store + `", "grid": "occ_grid.yaml",
 		"active_link": "active", "requires_root": true, "host": "local"}}`
 }
 
@@ -34,7 +37,14 @@ func newMapsServer(t *testing.T, describe string) (*Server, string) {
 	s := newTestServer(t, true)
 	origArchives := config.MapArchivesDir
 	config.MapArchivesDir = filepath.Join(config.HomeDir, "emos", "map-archives")
-	t.Cleanup(func() { config.MapArchivesDir = origArchives })
+	// No mapping helper is installed until a test installs one.
+	origConfig, origSocket := mapping.HelperConfigPath, mapping.HelperSocket
+	mapping.HelperConfigPath = filepath.Join(t.TempDir(), "mapping-helper.json")
+	mapping.HelperSocket = filepath.Join(t.TempDir(), "helper.sock")
+	t.Cleanup(func() {
+		config.MapArchivesDir = origArchives
+		mapping.HelperConfigPath, mapping.HelperSocket = origConfig, origSocket
+	})
 	savePlugins(t, &config.PluginInfo{Slug: "robot_plugin", EntryPoint: "robot:Robot",
 		Role: config.RoleRobot, Describe: json.RawMessage(describe)})
 	return s, filepath.Join(config.HomeDir, "emos", "maps")
@@ -339,13 +349,13 @@ func TestAMapDownloadNeedsATicket(t *testing.T) {
 	}
 }
 
-func TestAVendorStoreIsShownButNotChanged(t *testing.T) {
+func TestAVendorStoreWaitsForItsHelper(t *testing.T) {
 	store := t.TempDir()
 	s, _ := newMapsServer(t, vendorMappingDescribe(store))
 	addMap(t, store, "site-20261207-100000", true)
 
 	view := listMaps(t, s)
-	if view.Manage || len(view.Maps) != 1 || !view.Maps[0].HasGrid {
+	if view.Manage || !strings.Contains(view.Hint, "emos map setup") || len(view.Maps) != 1 || !view.Maps[0].HasGrid {
 		t.Fatalf("view = %+v", view)
 	}
 	if rec := get(t, s, "/maps/site-20261207-100000/image"); rec.Code != http.StatusOK {
@@ -360,12 +370,183 @@ func TestAVendorStoreIsShownButNotChanged(t *testing.T) {
 		rec := send(t, s, req.method, req.path, nil)
 		var apiErr APIError
 		jsonBody(t, rec, &apiErr)
-		if rec.Code != http.StatusNotImplemented || apiErr.Code != codeUnsupported {
-			t.Errorf("%s %s = %d %q, want 501 unsupported", req.method, req.path, rec.Code, apiErr.Code)
+		if rec.Code != http.StatusConflict || apiErr.Message != view.Hint {
+			t.Errorf("%s %s = %d %q, want 409 with the hint", req.method, req.path, rec.Code, apiErr.Message)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(store, "site-20261207-100000")); err != nil {
 		t.Error("the vendor's map was touched")
+	}
+}
+
+// vendorTool puts a stand-in for the vendor's map tool on the PATH. It keeps
+// to store and writes each call's arguments to the returned file.
+func vendorTool(t *testing.T, store string) string {
+	t.Helper()
+	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	script := `#!/bin/sh
+echo "$*" >> "` + calls + `"
+case "$1" in
+apply)
+	case "$2" in */broken) echo "reading the map"; echo "drmap: this map cannot be applied" >&2; exit 3 ;; esac
+	ln -sfn "$(basename "$2")" "` + store + `/active" ;;
+unpack)
+	name=$(basename "$3" .zip); mkdir "` + store + `/$name" && cp "$3" "` + store + `/$name/handed.zip" ;;
+pack)
+	printf 'packed %s' "$(basename "$4")" > "$3/$(basename "$4").zip" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "drmap"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return calls
+}
+
+// installMapHelper does for this robot what 'emos map setup' does, with the
+// helper answering as the user the tests run as.
+func installMapHelper(t *testing.T) {
+	t.Helper()
+	decl, err := mapping.Resolve(config.LoadConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := decl.HelperConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mapping.HelperConfigPath, installed, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	helper, err := mapping.LoadHelper(mapping.HelperConfigPath, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: mapping.HelperSocket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go helper.Serve(l, time.Minute)
+}
+
+func TestAVendorStoreIsChangedThroughItsHelper(t *testing.T) {
+	store := t.TempDir()
+	s, _ := newMapsServer(t, vendorMappingDescribe(store))
+	for _, name := range []string{"site-a", "site-b", "broken"} {
+		addMap(t, store, name, true)
+	}
+	if err := os.Symlink("site-a", filepath.Join(store, "active")); err != nil {
+		t.Fatal(err)
+	}
+	calls := vendorTool(t, store)
+	ran := func() string {
+		data, _ := os.ReadFile(calls)
+		return string(data)
+	}
+	installMapHelper(t)
+
+	if view := listMaps(t, s); !view.Manage || view.Hint != "" || len(view.Maps) != 3 {
+		t.Fatalf("view = %+v", view)
+	}
+
+	// Use: the declared apply, by the helper, on the path the store gives.
+	if rec := send(t, s, http.MethodPost, "/maps/site-b/use", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("use = %d: %s", rec.Code, rec.Body.String())
+	}
+	if target, _ := os.Readlink(filepath.Join(store, "active")); target != "site-b" {
+		t.Errorf("active link -> %q, want site-b", target)
+	}
+	if want := "apply " + filepath.Join(store, "site-b") + "\n"; ran() != want {
+		t.Errorf("the tool was run with %q, want %q", ran(), want)
+	}
+
+	// A tool that fails says why in the answer.
+	rec := send(t, s, http.MethodPost, "/maps/broken/use", nil)
+	var apiErr APIError
+	jsonBody(t, rec, &apiErr)
+	if rec.Code != http.StatusInternalServerError || !strings.HasSuffix(apiErr.Message, "drmap: this map cannot be applied") {
+		t.Errorf("a failed apply = %d %q", rec.Code, apiErr.Message)
+	}
+
+	// Delete: never the active map.
+	if rec := send(t, s, http.MethodDelete, "/maps/site-b", nil); rec.Code != http.StatusConflict {
+		t.Errorf("deleting the active map = %d, want 409", rec.Code)
+	}
+	if rec := send(t, s, http.MethodDelete, "/maps/site-a", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(store, "site-a")); !os.IsNotExist(err) {
+		t.Error("the deleted map is still in the store")
+	}
+
+	// Import: the tool is handed the archive under the name of the map in it.
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, name := range []string{"yard/", "yard/occ_grid.yaml", "yard/.sessions/1/keyframes.bin"} {
+		if _, err := zw.Create(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive := buf.Bytes()
+	rec = send(t, s, http.MethodPost, "/maps/import", archive)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("import = %d: %s", rec.Code, rec.Body.String())
+	}
+	var imported MapView
+	jsonBody(t, rec, &imported)
+	if imported.Name != "yard" {
+		t.Errorf("imported = %+v", imported)
+	}
+	if handed, _ := os.ReadFile(filepath.Join(store, "yard", "handed.zip")); !bytes.Equal(handed, archive) {
+		t.Error("the tool was not handed the archive that was sent")
+	}
+	if !strings.Contains(ran(), "/yard.zip\n") {
+		t.Errorf("the archive was not named after its map: %q", ran())
+	}
+	// The vendor's tool would replace a map of that name.
+	before := ran()
+	if rec := send(t, s, http.MethodPost, "/maps/import", archive); rec.Code != http.StatusConflict {
+		t.Errorf("importing over a map = %d, want 409", rec.Code)
+	}
+	buf.Reset()
+	zw = zip.NewWriter(&buf)
+	zw.Create("field/occ_grid.yaml")
+	zw.Create("yard/occ_grid.yaml")
+	zw.Close()
+	for why, body := range map[string][]byte{"no archive": []byte("not a zip"), "two maps": buf.Bytes()} {
+		if rec := send(t, s, http.MethodPost, "/maps/import", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("importing %s = %d, want 400: %s", why, rec.Code, rec.Body.String())
+		}
+	}
+	if ran() != before {
+		t.Errorf("a refused import reached the tool: %q", strings.TrimPrefix(ran(), before))
+	}
+
+	// Download: what the tool packed, under the name it gave the file.
+	rec = get(t, s, "/maps/yard/archive")
+	if rec.Code != http.StatusOK || rec.Body.String() != "packed yard" {
+		t.Fatalf("download = %d %q", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Disposition"); got != "attachment; filename=yard.zip" {
+		t.Errorf("Content-Disposition = %q", got)
+	}
+	if left, _ := os.ReadDir(config.MapArchivesDir); len(left) != 0 {
+		t.Errorf("%d entries left beside the exported archives", len(left))
+	}
+
+	// A helper installed for another declaration runs other commands.
+	if err := os.WriteFile(mapping.HelperConfigPath, []byte(`{"kind": "vendor", "store": "`+store+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if view := listMaps(t, s); view.Manage || !strings.Contains(view.Hint, "again") {
+		t.Errorf("with an out-of-date helper, view = %+v", view)
+	}
+	if rec := send(t, s, http.MethodPost, "/maps/yard/use", nil); rec.Code != http.StatusConflict {
+		t.Errorf("use with an out-of-date helper = %d, want 409", rec.Code)
 	}
 }
 

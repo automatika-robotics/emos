@@ -349,12 +349,17 @@ func checkArchive(path, name string) error {
 		return fmt.Errorf("the archive is not a zip file: %w", err)
 	}
 	defer archive.Close()
-	if len(archive.File) == 0 {
+	return checkEntries(archive.File, name)
+}
+
+// checkEntries is checkArchive for an archive that is open.
+func checkEntries(entries []*zip.File, name string) error {
+	if len(entries) == 0 {
 		return errors.New("the archive is empty")
 	}
-	for _, entry := range archive.File {
+	for _, entry := range entries {
 		parts := strings.Split(entry.Name, "/")
-		if parts[0] != name || slices.Contains(parts, "..") || strings.Contains(entry.Name, `\`) {
+		if len(parts) < 2 || parts[0] != name || slices.Contains(parts, "..") || strings.Contains(entry.Name, `\`) {
 			return fmt.Errorf("the archive holds %q, which is outside the map directory %s/", entry.Name, name)
 		}
 		if entry.Mode()&os.ModeSymlink != 0 {
@@ -362,6 +367,29 @@ func checkArchive(path, name string) error {
 		}
 	}
 	return nil
+}
+
+// ArchiveMap is the name of the map a vendor's archive holds, the directory
+// its first entry is in. The rest of the archive is held to checkArchive's
+// rules.
+func ArchiveMap(path string) (string, error) {
+	archive, err := zip.OpenReader(path)
+	if err != nil {
+		return "", &ErrNotAMapArchive{Path: path, Reason: "it is not a zip file"}
+	}
+	defer archive.Close()
+	name := ""
+	if len(archive.File) > 0 {
+		name, _, _ = strings.Cut(archive.File[0].Name, "/")
+	}
+	err = checkEntries(archive.File, name)
+	if err == nil {
+		err = CheckName(name)
+	}
+	if err != nil {
+		return "", &ErrNotAMapArchive{Path: path, Reason: err.Error()}
+	}
+	return name, nil
 }
 
 // execute runs argv on this machine, its output going to out.
@@ -413,9 +441,7 @@ func HelperRunner(d *Declaration, socket string, out io.Writer) Runner {
 		if Escalates(argv) {
 			return askHelper(socket, verb, v, out)
 		}
-		cmd := exec.Command(argv[0], argv[1:]...)
-		cmd.Stdout, cmd.Stderr = out, out
-		return cmd.Run()
+		return execute(argv, out)
 	}
 }
 

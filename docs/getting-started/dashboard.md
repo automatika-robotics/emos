@@ -1,6 +1,6 @@
 # EMOS Dashboard
 
-The dashboard is a web app that runs on the robot. Open it in a browser and you can install recipes from the catalog, start and stop them, watch their output, and see what the robot is and what it can do, all without a terminal. It ships with EMOS, so there is nothing extra to install, and on a freshly set up robot it is the easiest way to get going.
+The dashboard is a web app that runs on the robot. Open it in a browser and you can install recipes from the catalog, start and stop them, watch their output, map the robot's site, and see what the robot is and what it can do, all without a terminal. It ships with EMOS, so there is nothing extra to install, and on a freshly set up robot it is the easiest way to get going.
 
 ![EMOS Dashboard overview](../_static/images/dashboard_overview.png)
 
@@ -51,7 +51,7 @@ A phone pairs even faster: point its camera at the QR code in the terminal. It o
 
 ## Dashboard views
 
-The sidebar has five pages: Console, Recipes, Plugins, Runs and System. You can also jump anywhere, or start a recipe, from the command palette, which opens with {kbd}`Ctrl`+{kbd}`K` or {kbd}`⌘`+{kbd}`K`.
+The sidebar has six pages: Console, Recipes, Maps, Plugins, Runs and System. You can also jump anywhere, or start a recipe, from the command palette, which opens with {kbd}`Ctrl`+{kbd}`K` or {kbd}`⌘`+{kbd}`K`.
 
 ### Console
 
@@ -73,9 +73,19 @@ The catalog needs the robot to be online. If it is not, the tab says so, and eve
 
 Open an installed recipe to see its description and the topics it uses. Each topic is marked with where it comes from: the robot plugin, a named sensor plugin, a plain ROS sensor topic, or some other topic. If a recipe needs a robot or sensor plugin that is not installed, the page says so and links you to the Plugins page. The **Run** button starts the recipe and takes you to its live console. Only one recipe runs at a time, so while one is running the button waits until you stop it.
 
+### Maps
+
+![EMOS Maps](../_static/images/emos_maps.png)
+
+The maps on the robot, each with its picture, its size and its age. The active map is the one recipes load when they start, and **Set active** makes another map the active one. **Details** opens a map in full. Each map can be downloaded or deleted, except that the active map cannot be deleted. **Import** takes a map archive, for example one downloaded from another robot.
+
+**New map** starts a mapping session, in which you drive the robot around and follow the map in the browser. While a session runs, it is shown at the top of this page.
+
+[Mapping](mapping.md) explains how to make a good map, and the setup some robots need first.
+
 ### Plugins
 
-<!-- TODO screenshot: Plugins page, installed robot + sensor cards above the catalog -->
+![EMOS Plugins](../_static/images/emos_plugins.png)
 
 A robot runs one robot plugin plus any number of sensor plugins, and this page is where you manage both. Installed plugins are shown at the top, the robot first and the sensors below it, each with its description and a count of the feeds, actions and events it provides, and a **Remove** button. Below that is the catalog. **Install** puts a robot plugin on a robot that has none, **Replace robot** swaps it for another one, **Add** adds a sensor plugin, and **Reinstall** refreshes a plugin that is already there. Progress streams onto the card while a plugin is being fetched and built.
 
@@ -83,7 +93,7 @@ This is the browser side of `emos plugin`. [Plugins](plugins.md) has the whole s
 
 ### Runs
 
-<!-- TODO screenshot: Runs page, the list of recent runs -->
+![EMOS Runs](../_static/images/emos_runs.png)
 
 Every recipe run, newest first, with its status and how long it took. Click one to open its console.
 

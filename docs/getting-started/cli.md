@@ -306,7 +306,7 @@ After an install the CLI prints the line a recipe needs: `Launcher(robot_plugin=
 Builds and manages maps of the robot's environment. How a robot maps is declared in its plugin: EMOS drives the mapping software that ships with the robot, or builds the map itself from the robot's LiDAR when the robot ships none.
 
 ```bash
-emos map setup [--rebuild]             # install the mapping backend EMOS builds maps with (pixi only)
+emos map setup [--rebuild]             # install what mapping needs on this robot
 emos map new [name] [--env ...] [--debug] [--rmw ...]   # build a new map by driving the robot
 emos map list                          # the maps on this robot, the active one marked
 emos map use <name>                    # make a map the one the robot localizes against
@@ -315,7 +315,9 @@ emos map import <archive>              # unpack an exported map
 emos map rm <name>                     # delete a map
 ```
 
-`emos map new` needs a terminal: you drive the robot with its own controller and press Enter when you have finished. For a map EMOS builds itself, `--env indoor` or `--env outdoor` says where the site is, which the command otherwise asks, and `--debug` also records the raw LiDAR and IMU data with the map. `emos map export --debug` packs such a map with that recording, the backend's configuration and working data and the session's log, for debugging; `emos map import` takes the plain export only. Native maps live in `~/emos/maps`, exported archives in `~/emos/map-archives`, and the session's output in `~/emos/logs/map-<name>_<timestamp>.log`. Building maps with EMOS itself is not available in container mode.
+`emos map new` needs a terminal: you drive the robot with its own controller and press Enter when you have finished. The [dashboard](dashboard.md#maps) does the same from a browser. `--env indoor` or `--env outdoor` says where the site is, which the command otherwise asks. For a map EMOS builds itself, `--debug` also records the raw LiDAR and IMU data with the map. `emos map export --debug` packs such a map with that recording, the backend's configuration and working data and the session's log, for debugging; `emos map import` takes the plain export only. Native maps live in `~/emos/maps`, exported archives in `~/emos/map-archives`, and the session's output in `~/emos/logs/map-<name>_<timestamp>.log`. Building maps with EMOS itself is not available in container mode.
+
+`emos map setup` compiles the mapping backend on a robot that EMOS maps itself, which is only automated for pixi installs. On a robot with its own mapping software it installs what the dashboard needs to run that software. See [Mapping](mapping.md#set-up-mapping).
 
 ### `emos completion`
 

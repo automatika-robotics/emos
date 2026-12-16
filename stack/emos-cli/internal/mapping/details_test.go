@@ -161,6 +161,7 @@ func TestADamagedGridIsRefused(t *testing.T) {
 	for name, image := range map[string][]byte{
 		"not a pgm":      []byte("\x89PNG\r\n"),
 		"cut short":      rawPGM(4, 4, 254, 254),
+		"size overflows": []byte("P5\n8589934592 2147483648\n255\n"),
 		"absurd size":    []byte("P5\n100000 100000\n255\n"),
 		"no size at all": []byte("P5\n"),
 	} {

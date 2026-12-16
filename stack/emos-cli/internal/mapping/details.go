@@ -219,7 +219,8 @@ func readPGMHeader(r *bufio.Reader) (*pgmHeader, error) {
 			return nil, errors.New("the grid image's header is damaged")
 		}
 	}
-	if h.maxval > 65535 || h.width*h.height > maxGridCells {
+	// Divided, because the product of a damaged header's sizes can overflow.
+	if h.maxval > 65535 || h.width > maxGridCells/h.height {
 		return nil, errors.New("the grid image's header is damaged")
 	}
 	return h, nil

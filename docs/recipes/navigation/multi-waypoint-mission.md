@@ -88,7 +88,12 @@ launcher.bringup()
 
 Start the simulation as in [Simulation Quick Starts](simulation-quickstarts.md), run the recipe, and open `https://localhost:5001`, accepting the certificate once. The mission card lets you pick waypoints on the map, set the arrival tolerance and a dwell at each stop, and send the mission. As it runs, the card checks the waypoints off, shows which one the robot is heading for, and offers pause, resume and cancel.
 
-<!-- TODO screenshot: the mission card in the recipe's web UI with waypoints on the map and the journey checklist -->
+```{figure} /_static/images/recipe_ui_mission.gif
+:alt: The mission card next to the map: four waypoints are picked on the map, the mission is sent, and the waypoints are checked off one by one
+:align: center
+
+Four waypoints picked on the map, sent as a mission and checked off as the robot reaches them.
+```
 
 The same mission can be sent from a terminal, with a five second dwell at every stop:
 

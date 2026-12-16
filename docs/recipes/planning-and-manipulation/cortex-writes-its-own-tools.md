@@ -164,6 +164,13 @@ The planner then installs the event, with a condition on the detections topic an
 }
 ```
 
+```{figure} /_static/images/cortex_written_action.png
+:alt: The log of the recipe: the received task, the source of the written action that sends an email, the add_event call that uses it, and the event being watched
+:align: center
+
+The log of one run. Here the planner named its function `send_person_email` and gave it no parameters.
+```
+
 From then on the event lives in the recipe's monitor and fires on its own each time a person shows up in the detections, whether or not a task is running, and like every standing instruction it outlives the task that installed it.
 
 ## The second instruction: the CPU temperature
@@ -204,8 +211,6 @@ The monitor polls the function once a second and fires the event when its answer
 The planner can list, read and remove its functions, and you can make it do so simply by asking: *"list the functions you have written"* makes it call `list_functions`, and the answer names each function with its kind and signature. Writing a name again replaces the function, though an event that was installed with the earlier version keeps that version until the event is removed and added again, and `remove_function` forgets a function without touching the events that use it.
 
 A written action can also call the recipe's existing actions through `run_action("<tool name>", **arguments)`, which returns `(success, message)` like any other action, so a written function can build on what is already there, for instance by saying a message out loud before sending it. The one exception is goals to action servers, which a written function cannot send; the planner is told to plan such a goal as a step instead.
-
-<!-- TODO screenshot: the web interface's main log while the first instruction runs: the written source, "Written action 'email_operator'", and the add_event call -->
 
 ## Complete code
 

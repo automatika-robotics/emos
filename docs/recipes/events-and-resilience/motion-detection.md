@@ -127,7 +127,7 @@ cloud_motion_detector = MotionDetector(
 
 ## Launching
 
-The components run as separate processes here, so the detector's frame rate is not held up by a model's inference. The event is wired to the speaker's `say` action, and the web interface shows the motion state and each episode's video.
+The components run as separate processes here, so the detector's frame rate is not held up by a model's inference. The event is wired to the speaker's `say` action, and the web interface shows the motion state and the last frame of each episode's video.
 
 ```python
 from agents.ros import Action, Launcher
@@ -145,7 +145,12 @@ launcher.add_pkg(
 launcher.bringup()
 ```
 
-<!-- TODO screenshot: the recipe's web UI with the motion state, a motion video and a description -->
+```{figure} /_static/images/recipe_ui_motion.png
+:alt: The recipe's web interface with the motion state and the description in the log, and the last frame of the motion video, a person coming in through a door
+:align: center
+
+The motion state and the description in the log, next to the last frame of the motion video.
+```
 
 ## Complete code
 

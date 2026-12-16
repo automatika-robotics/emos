@@ -144,7 +144,12 @@ launcher.bringup()
 
 In the web interface each answer shows up as a line of text, for example `stop: yes (0.93)`, next to what was heard and what the robot replied. That is the quickest way to see how the model reads the room and where the thresholds should go. The values used here, 0.7 and 0.8, are starting points; [Thresholds and triggers](#thresholds-and-triggers) at the end of the tutorial explains how to settle on them.
 
-<!-- TODO screenshot: the web interface with a heard sentence, the addressed and stop answers, and the reply -->
+```{figure} /_static/images/recipe_ui_decisions.png
+:alt: The log of the web interface with three heard sentences, the two answers to each, and the robot's reply to the one that was meant for it
+:align: center
+
+The first sentence is not meant for the robot, so it gets no reply. The second one is answered, and the third one tells the robot to stop.
+```
 
 ```{code-block} python
 :caption: A robot that answers when spoken to

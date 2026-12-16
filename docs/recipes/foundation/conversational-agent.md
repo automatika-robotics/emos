@@ -280,7 +280,12 @@ The client serves the web UI on **https://localhost:5001** if you have run it on
 
 On the page, press the **Talk** button of the audio input and let the browser use the microphone. The card now shows the conversation as it happens, with what we said and what the robot answered, next to the images from the camera.
 
-<!-- TODO screenshot: the web UI during a conversation, with the camera and the talk view showing its texts -->
+```{figure} /_static/images/recipe_ui_conversation.gif
+:alt: The web interface during a conversation: the camera image, the log, and the talk view moving with the voice of the speaker
+:align: center
+
+A conversation about what the camera sees, in the talk view of the audio input.
+```
 
 ```{seealso}
 [Web UI & API](../../concepts/web-ui.md) covers everything else the UI of a recipe can do.

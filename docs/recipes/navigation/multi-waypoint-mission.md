@@ -99,8 +99,8 @@ The same mission can be sent from a terminal, with a five second dwell at every 
 
 ```bash
 ros2 action send_goal /run_mission kompass_interfaces/action/MultiGoalPlanPath \
-  "{goals: [{position: {x: 1.0, y: 0.0}, orientation: {w: 1.0}},
-            {position: {x: 2.0, y: 1.0}, orientation: {w: 1.0}}],
+  "{goals: [{position: {x: -6.0, y: 3.0}, orientation: {w: 1.0}},
+            {position: {x: -5.5, y: 4.5}, orientation: {w: 1.0}}],
     end_tolerance: {orientation_error: 0.2, lateral_distance_error: 0.15},
     pause_duration: [5.0]}" --feedback
 ```

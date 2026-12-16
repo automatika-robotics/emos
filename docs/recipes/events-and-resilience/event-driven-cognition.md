@@ -135,6 +135,13 @@ pip install python-fasthtml monsterui
 
 The client displays a web UI on **https://localhost:5001** if you have run it on your machine. Or you can access it at **https://<IP_ADDRESS_OF_THE_ROBOT>:5001** if you have run it on the robot.
 
+```{figure} /_static/images/recipe_ui_person.png
+:alt: The web interface with the description of a person in the log, next to the camera image with boxes around two people and a forklift, which is labelled as a truck
+:align: center
+
+The detector found a person, and the VLM described what it saw.
+```
+
 ### Complete Code
 
 Here is the complete recipe for the Event-Driven Cognition agent:
@@ -211,11 +218,13 @@ launcher.bringup()
 
 ## Detecting your own objects
 
-The small model inside our Vision component knows the 80 everyday objects of the [COCO](https://cocodataset.org) dataset. People are among them, but what if our robot works in a warehouse and we want it to tell us about forklifts? The model has never been taught what a forklift is and will usually call it a truck. We can fix that by training it on some pictures of our own.
+The small model inside our Vision component knows the 80 everyday objects of the [COCO](https://cocodataset.org) dataset. People are among them, but what if our robot works in a warehouse and we want it to tell us about forklifts? The model has never been taught what a forklift is and will usually call it a truck, as it did in the screenshot above. We can fix that by training it on some pictures of our own.
 
 ### 1. Collect some pictures
 
 Take the pictures where your robot will be working, ideally with its own camera, and draw boxes around the objects with a labelling tool such as [Roboflow](https://roboflow.com) or [CVAT](https://www.cvat.ai). You don't need thousands of them. When we try this with forklifts, 50 pictures are enough to get a usable detector. Keep in mind that the new model will only know the objects that you label, so if you still want it to see people, label them too. Once you are done, export the dataset in COCO format.
+
+If you would like to try this out before collecting your own pictures, you can use the same ones that we did. They come from the [Forklift Dataset](https://universe.roboflow.com/mohamed-traore-2ekkp/forklift-dsitv) by Mohamed Traore, which is available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and you will also see them in the screenshots on this page.
 
 ### 2. Train the model
 
@@ -234,6 +243,13 @@ The model also comes in two larger sizes, which you can train by adding `--size 
 ### 3. See what it learned
 
 Next to the model you will find a picture called `forklifts_n_validation.jpg`. It shows what the model finds in some of your images that were kept aside during training. Green boxes are correct, red ones are wrong, and orange ones are objects that the model missed. The images with the most mistakes come first, so they also tell you what to take more pictures of if you want to train it again.
+
+```{figure} /_static/images/detector_validation.jpg
+:alt: Twelve pictures of forklifts and people with green, red and orange boxes, under the number of forklifts and people that the model found
+:align: center
+
+The result for our forklifts. The model still has trouble with forklifts that are parked close together and with people who are partly hidden.
+```
 
 ### 4. Use it in the recipe
 
@@ -264,6 +280,13 @@ fixed_prompt = FixedInput(
 ```
 
 Finally, set `trigger=event_forklift_detected` in the `visual_describer` and run the recipe again. The robot will now ignore the people walking by, and wake up its VLM when a forklift shows up.
+
+```{figure} /_static/images/recipe_ui_forklift.png
+:alt: The web interface with the description of a forklift in the log, next to the camera image with boxes around the forklift and a person
+:align: center
+
+The same scene with our new model. The truck is now a forklift, and the VLM tells us what it is doing.
+```
 
 ---
 

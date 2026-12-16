@@ -83,7 +83,8 @@
     // log lines from a previous run jumbled with the new one.
     lines = [];
     const dispose = openSSE(path, {
-      onOpen: () => { connected = true; },
+      // The server sends the log from its start on every connection.
+      onOpen: () => { lines = []; connected = true; },
       onError: () => { connected = false; },
       onLog: (line) => { lines = [...lines, line]; },
       onEnd: () => { connected = false; },

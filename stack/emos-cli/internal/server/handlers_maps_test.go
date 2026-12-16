@@ -586,17 +586,22 @@ func TestAVendorStoreIsChangedThroughItsHelper(t *testing.T) {
 	}
 }
 
-func TestMapTransfersAreNotTimed(t *testing.T) {
+func TestStreamsAndMapTransfersAreNotTimed(t *testing.T) {
 	for path, want := range map[string]bool{
-		"/api/v1/maps/office/archive": true,
-		"/api/v1/maps/import":         true,
-		"/api/v1/maps":                false,
-		"/api/v1/maps/office":         false,
-		"/api/v1/maps/office/image":   false,
-		"/api/v1/runs/abc/archive":    false,
+		"/api/v1/runs/abc/logs":               true,
+		"/api/v1/jobs/abc/logs":               true,
+		"/api/v1/mapping/sessions/abc/events": true,
+		"/api/v1/maps/office/archive":         true,
+		"/api/v1/maps/import":                 true,
+		"/api/v1/maps":                        false,
+		"/api/v1/maps/office":                 false,
+		"/api/v1/maps/office/image":           false,
+		"/api/v1/mapping/sessions/abc/save":   false,
+		"/api/v1/runs/abc":                    false,
+		"/api/v1/runs/abc/archive":            false,
 	} {
-		if got := isMapTransfer(httptest.NewRequest(http.MethodGet, path, nil)); got != want {
-			t.Errorf("isMapTransfer(%s) = %v, want %v", path, got, want)
+		if got := isUntimed(httptest.NewRequest(http.MethodGet, path, nil)); got != want {
+			t.Errorf("isUntimed(%s) = %v, want %v", path, got, want)
 		}
 	}
 
@@ -609,8 +614,9 @@ func TestMapTransfersAreNotTimed(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		}
 	})
-	timed := requestTimeout(5*time.Millisecond, isMapTransfer)(slow)
+	timed := requestTimeout(5*time.Millisecond, isUntimed)(slow)
 	for path, want := range map[string]int{
+		"/api/v1/runs/abc/logs":       http.StatusOK,
 		"/api/v1/maps/office/archive": http.StatusOK,
 		"/api/v1/maps":                http.StatusGatewayTimeout,
 	} {

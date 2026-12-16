@@ -429,11 +429,3 @@ func (s *Server) handleMapImport(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, mapView(built))
 }
-
-// isMapTransfer reports whether a request moves a map archive, which takes as
-// long as the link needs.
-func isMapTransfer(r *http.Request) bool {
-	path := r.URL.Path
-	return strings.HasPrefix(path, "/api/v1/maps/") &&
-		(strings.HasSuffix(path, "/archive") || path == "/api/v1/maps/import")
-}

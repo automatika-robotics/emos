@@ -21,7 +21,7 @@ func (s *Server) buildRouter() http.Handler {
 	r.Use(middleware.RealIP)
 	r.Use(s.requestLogger())
 	r.Use(middleware.Recoverer)
-	r.Use(requestTimeout(60*time.Second, isMapTransfer))
+	r.Use(requestTimeout(60*time.Second, isUntimed))
 
 	// Restrict to local-loopback, the device's mDNS name, and the
 	// shared `emos.local` shortcut.
@@ -132,6 +132,20 @@ func requestTimeout(limit time.Duration, exempt func(*http.Request) bool) func(h
 			timed.ServeHTTP(w, r)
 		})
 	}
+}
+
+// isUntimed reports whether a request takes as long as it needs.
+func isUntimed(r *http.Request) bool {
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
+	switch {
+	case strings.HasPrefix(path, "/runs/"), strings.HasPrefix(path, "/jobs/"):
+		return strings.HasSuffix(path, "/logs")
+	case strings.HasPrefix(path, "/mapping/sessions/"):
+		return strings.HasSuffix(path, "/events")
+	case strings.HasPrefix(path, "/maps/"):
+		return strings.HasSuffix(path, "/archive") || path == "/maps/import"
+	}
+	return false
 }
 
 // spaHandler serves the embedded SPA. Any path that doesn't resolve to a

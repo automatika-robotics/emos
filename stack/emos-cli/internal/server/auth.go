@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -29,6 +30,10 @@ const (
 // pairingHashCost is the bcrypt cost for the pairing-code hash.
 // Exposed as a var rather than a const so tests can lower it
 var pairingHashCost = 12
+
+// streamAuthInterval is how often an open stream checks that its device is
+// still paired.
+var streamAuthInterval = 15 * time.Second
 
 // Auth handles pairing-code -> bearer-token issuance for the dashboard.
 // The mutex serialises in-memory mutations; load-modify-save goes through
@@ -96,19 +101,17 @@ func NewAuth(bypass bool) (*Auth, error) {
 // FreshPairingCode returns the just-generated code if this process generated it.
 func (a *Auth) FreshPairingCode() string { return a.freshCode }
 
-// Reload re-reads the pairing-code hash from disk and updates the in-memory
-// state.
-//
-// Returns an error if the on-disk config can't be read.
+// Reload replaces the in-memory state with the one on disk, where the CLI
+// rotates the pairing code and revokes devices.
 func (a *Auth) Reload() error {
+	// Locked before the read, so a device pairing meanwhile is not dropped.
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	cfg := config.LoadConfig()
 	if cfg == nil {
 		return fmt.Errorf("config not on disk")
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.state.PairingCodeHash = cfg.Auth.PairingCodeHash
-	a.state.PairingCreated = cfg.Auth.PairingCreated
+	a.state = cfg.Auth
 	return nil
 }
 
@@ -163,6 +166,11 @@ func (a *Auth) Pair(code, label string) (string, time.Time, error) {
 	// it was, our compare result is stale and we must reject.
 	if a.state.PairingCodeHash != storedHash {
 		return "", time.Time{}, errors.New("pairing code rotated; retry")
+	}
+	// A device the CLI revoked without reaching this process must not be
+	// saved again below.
+	if cfg := config.LoadConfig(); cfg != nil && hmac.Equal(cfg.Auth.TokenKey, a.state.TokenKey) {
+		a.state.Tokens = cfg.Auth.Tokens
 	}
 	a.state.Tokens = append(a.state.Tokens, config.AuthToken{
 		Hash:      hmacToken(a.state.TokenKey, token),
@@ -285,7 +293,8 @@ func (a *Auth) AuthRequired(next http.Handler) http.Handler {
 }
 
 // sseTicketRequired gates SSE endpoints on a single-use ticket. The
-// ticket is consumed exactly once; reconnects must mint a fresh one.
+// ticket is consumed exactly once; reconnects must mint a fresh one. A stream
+// ends when the device that opened it is no longer paired.
 func (s *Server) sseTicketRequired(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.auth.bypass {
@@ -293,11 +302,29 @@ func (s *Server) sseTicketRequired(next http.Handler) http.Handler {
 			return
 		}
 		ticket := r.URL.Query().Get("ticket")
-		if !s.sseTickets.Consume(ticket) {
+		token, ok := s.sseTickets.Consume(ticket)
+		if !ok {
 			writeErr(w, http.StatusUnauthorized, codeUnauthorized, "invalid or expired sse ticket")
 			return
 		}
-		next.ServeHTTP(w, r)
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		check := time.NewTicker(streamAuthInterval)
+		defer check.Stop()
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-check.C:
+					if s.auth.Verify(token) != nil {
+						cancel()
+						return
+					}
+				}
+			}
+		}()
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

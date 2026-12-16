@@ -493,7 +493,7 @@ func TestTheEventStreamFollowsTheSessionToItsEnd(t *testing.T) {
 	started := startMapSession(t, s, officeIndoor)
 	path := "/api/v1/mapping/sessions/" + started.ID + "/events"
 
-	ticket, _, err := s.sseTickets.Issue()
+	ticket, _, err := s.sseTickets.Issue("")
 	must(t, err)
 	rec := httptest.NewRecorder()
 	streamed := make(chan struct{})
@@ -536,7 +536,7 @@ func TestTheEventStreamFollowsTheSessionToItsEnd(t *testing.T) {
 
 	// A stream opened on an ended session says how it ended, and closes.
 	waitForSessionEnd(t, s, started.ID, "saved")
-	ticket, _, err = s.sseTickets.Issue()
+	ticket, _, err = s.sseTickets.Issue("")
 	must(t, err)
 	rec = httpServe(t, s, httptest.NewRequest(http.MethodGet, path+"?ticket="+ticket, nil))
 	if events := sessionEvents(t, rec.Body.String()); len(events) != 1 || events[0].name != "end" {
@@ -557,7 +557,7 @@ func TestTheEventStreamSaysWhenThePictureChanges(t *testing.T) {
 		waitForSessionEnd(t, s, started.ID, "discarded")
 	}()
 
-	ticket, _, err := s.sseTickets.Issue()
+	ticket, _, err := s.sseTickets.Issue("")
 	must(t, err)
 	ctx, hangUp := context.WithCancel(context.Background())
 	rec := httptest.NewRecorder()
@@ -602,7 +602,7 @@ func TestMappingSessionsNeedTheTokenAndTheirStreamATicket(t *testing.T) {
 	}
 	// The browser's EventSource cannot send the token, so the stream takes a
 	// single-use ticket in its place.
-	ticket, _, err := s.sseTickets.Issue()
+	ticket, _, err := s.sseTickets.Issue("")
 	must(t, err)
 	if rec := sessionRequest(t, s, http.MethodGet, "nope/events?ticket="+ticket); rec.Code != http.StatusNotFound {
 		t.Errorf("a stream with a ticket = %d, want it past the gate to 404", rec.Code)
@@ -611,7 +611,7 @@ func TestMappingSessionsNeedTheTokenAndTheirStreamATicket(t *testing.T) {
 
 func TestAnUnknownMappingSessionIsNotFound(t *testing.T) {
 	s, _ := newMappingServer(t, "normal")
-	ticket, _, err := s.sseTickets.Issue()
+	ticket, _, err := s.sseTickets.Issue("")
 	must(t, err)
 	for name, rec := range map[string]*httptest.ResponseRecorder{
 		"get":     sessionRequest(t, s, http.MethodGet, "nope"),

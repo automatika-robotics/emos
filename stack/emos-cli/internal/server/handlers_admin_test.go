@@ -101,10 +101,10 @@ func TestHandleAdminReloadAuth_LoopbackReloadsHash(t *testing.T) {
 }
 
 func TestAuthReload_PreservesTokens(t *testing.T) {
-	// Reload is called from `rotate-pairing`'s hot-reload path. It must
-	// refresh the pairing-code hash without disturbing TokenKey or Tokens
-	// -- otherwise every paired browser would silently 401 after a rotate,
-	// undoing the whole point of "existing browsers stay paired".
+	// Reload after a `rotate-pairing` must bring the new pairing-code hash
+	// and keep TokenKey and Tokens -- otherwise every paired browser would
+	// silently 401 after a rotate, undoing the whole point of "existing
+	// browsers stay paired".
 	auth := adminTestSetup(t)
 	auth.state.Tokens = []config.AuthToken{{Hash: "deadbeef", Label: "phone"}}
 	originalKey := append([]byte(nil), auth.state.TokenKey...)
@@ -114,9 +114,6 @@ func TestAuthReload_PreservesTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Strip in-memory tokens to simulate "they were lost on a restart"
-	// and confirm Reload doesn't restore them either -- only the pairing
-	// hash field is in scope.
 	preReloadHash := auth.state.PairingCodeHash
 	auth.state.PairingCodeHash = "" // pretend the daemon didn't have it
 
@@ -132,6 +129,66 @@ func TestAuthReload_PreservesTokens(t *testing.T) {
 	}
 	if len(auth.state.Tokens) != 1 || auth.state.Tokens[0].Label != "phone" {
 		t.Errorf("Reload disturbed Tokens: %+v", auth.state.Tokens)
+	}
+}
+
+func TestACLIRevocationReachesTheDaemon(t *testing.T) {
+	daemon := adminTestSetup(t)
+	code := daemon.FreshPairingCode()
+	pair := func(label string) string {
+		t.Helper()
+		tok, _, err := daemon.Pair(code, label)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	revoke := func(label string) {
+		t.Helper()
+		cli, err := NewAuthForCLI()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := cli.RevokeMatching(label); n != 1 || err != nil {
+			t.Fatalf("RevokeMatching(%s) = %d, %v", label, n, err)
+		}
+	}
+
+	phone, laptop := pair("phone"), pair("laptop")
+	revoke("phone")
+	if err := daemon.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if daemon.Verify(phone) == nil {
+		t.Error("a revoked device still has access after the reload")
+	}
+	if err := daemon.Verify(laptop); err != nil {
+		t.Errorf("the other device lost its access: %v", err)
+	}
+
+	// Without a reload, the next pairing must not save the revoked device again.
+	revoke("laptop")
+	tablet := pair("tablet")
+	restarted, err := NewAuth(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if daemon.Verify(laptop) == nil || restarted.Verify(laptop) == nil {
+		t.Error("a pairing gave a revoked device its access back")
+	}
+	if err := restarted.Verify(tablet); err != nil {
+		t.Errorf("the new device was not saved: %v", err)
+	}
+
+	// `emos config reset` leaves no auth state at all.
+	if err := config.UpdateConfig(func(c *config.EMOSConfig) { c.Auth = config.AuthState{} }); err != nil {
+		t.Fatal(err)
+	}
+	if err := daemon.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if daemon.Verify(tablet) == nil {
+		t.Error("a device still has access after a reset")
 	}
 }
 

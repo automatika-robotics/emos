@@ -223,6 +223,9 @@ var configRevokeTokenCmd = &cobra.Command{
 			os.Exit(1)
 		}
 		ui.Success(fmt.Sprintf("Revoked %d token(s).", n))
+		if !notifyDaemonReloadAuth(config.DashboardPort()) {
+			ui.Warn("No dashboard answered on this machine. If one is running, restart it: until then the device keeps its access.")
+		}
 		// If that was the last device, the operator now has a "configured
 		// pairing, no paired device, no plaintext code" state — point them
 		// at the only way out.
@@ -253,7 +256,7 @@ var configRotatePairingCmd = &cobra.Command{
 		// The on-disk config is now updated. Push the new hash into the
 		// running daemon's in-memory state so the new code validates at
 		// /pair without requiring a service restart.
-		if notifyDaemonReloadAuth() {
+		if notifyDaemonReloadAuth(config.DashboardPort()) {
 			ui.Faint("Dashboard daemon reloaded; the new code is now active.")
 		} else {
 			ui.Faint("Dashboard daemon not reachable on localhost. The new code becomes active when the dashboard service is (re)started.")
@@ -261,10 +264,9 @@ var configRotatePairingCmd = &cobra.Command{
 	},
 }
 
-// notifyDaemonReloadAuth POSTs to the dashboard's loopback-only admin
-// reload endpoint.
-func notifyDaemonReloadAuth() bool {
-	port := config.DashboardPort()
+// notifyDaemonReloadAuth POSTs to the loopback-only admin reload endpoint of
+// the dashboard on port.
+func notifyDaemonReloadAuth(port int) bool {
 	client := &http.Client{
 		Timeout:   2 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
@@ -353,6 +355,7 @@ The actual install on disk (container, native packages, pixi project) is unaffec
 			ui.Info("Nothing to reset — no config on disk.")
 			return
 		}
+		port := config.DashboardPort() // a running dashboard keeps its port
 		// Clear only device-state fields.
 		cfg.Name = ""
 		cfg.Port = 0
@@ -362,7 +365,12 @@ The actual install on disk (container, native packages, pixi project) is unaffec
 			os.Exit(1)
 		}
 		ui.Success("Device state reset.")
-		ui.Faint("On the next 'emos serve', a fresh pairing code will be printed.")
+		if notifyDaemonReloadAuth(port) {
+			ui.Faint("The running dashboard no longer accepts any browser. Run `emos config rotate-pairing` for a fresh pairing code.")
+		} else {
+			ui.Faint("On the next 'emos serve', a fresh pairing code will be printed.")
+			ui.Faint("If a dashboard is running, restart it: until then paired browsers keep their access.")
+		}
 	},
 }
 

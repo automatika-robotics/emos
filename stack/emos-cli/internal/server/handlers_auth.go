@@ -48,7 +48,7 @@ type sseTicketResponse struct {
 // endpoints. The caller must hold a valid bearer token (this route lives
 // under the AuthRequired group)
 func (s *Server) handleAuthSSETicket(w http.ResponseWriter, r *http.Request) {
-	ticket, exp, err := s.sseTickets.Issue()
+	ticket, exp, err := s.sseTickets.Issue(bearerToken(r))
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, codeInternal, err.Error())
 		return

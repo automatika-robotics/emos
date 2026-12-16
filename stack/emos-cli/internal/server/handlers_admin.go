@@ -6,9 +6,9 @@ import (
 )
 
 // handleAdminReloadAuth refreshes the daemon's in-memory auth state from
-// the on-disk config. Used by `emos config rotate-pairing` to push the
-// just-written pairing hash into the running daemon without requiring a
-// full systemd restart.
+// the on-disk config. Used by `emos config rotate-pairing`, `revoke-token` and
+// `reset` to push what they just wrote into the running daemon without
+// requiring a full systemd restart.
 //
 // Loopback-only: the only legitimate caller is the local CLI.
 func (s *Server) handleAdminReloadAuth(w http.ResponseWriter, r *http.Request) {

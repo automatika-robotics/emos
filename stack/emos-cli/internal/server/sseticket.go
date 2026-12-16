@@ -14,21 +14,28 @@ import (
 // replay attempts fail.
 type sseTicketStore struct {
 	mu      sync.Mutex
-	live    map[string]time.Time // ticket -> expiry
+	live    map[string]sseTicket
 	ttl     time.Duration
 	maxLive int
 }
 
+// sseTicket is a live ticket: the token it was minted with, and its expiry.
+type sseTicket struct {
+	token string
+	exp   time.Time
+}
+
 func newSSETicketStore() *sseTicketStore {
 	return &sseTicketStore{
-		live:    make(map[string]time.Time),
+		live:    make(map[string]sseTicket),
 		ttl:     30 * time.Second,
 		maxLive: 1024,
 	}
 }
 
-// Issue returns a new opaque ticket and the expiry instant.
-func (s *sseTicketStore) Issue() (string, time.Time, error) {
+// Issue returns a new opaque ticket for the holder of token, and the expiry
+// instant.
+func (s *sseTicketStore) Issue(token string) (string, time.Time, error) {
 	var b [24]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", time.Time{}, err
@@ -46,35 +53,35 @@ func (s *sseTicketStore) Issue() (string, time.Time, error) {
 		// legitimate SSE open and produce confusing 401s.
 		return "", time.Time{}, errors.New("too many in-flight tickets")
 	}
-	s.live[ticket] = exp
+	s.live[ticket] = sseTicket{token, exp}
 	return ticket, exp, nil
 }
 
-// Consume returns true exactly once per ticket: on the first call after
-// Issue, before expiry. Subsequent calls (or calls after expiry) return
-// false. Idempotent for the second-call case.
-func (s *sseTicketStore) Consume(ticket string) bool {
+// Consume returns the ticket's token and true exactly once per ticket: on the
+// first call after Issue, before expiry. Subsequent calls (or calls after
+// expiry) return false. Idempotent for the second-call case.
+func (s *sseTicketStore) Consume(ticket string) (string, bool) {
 	if ticket == "" {
-		return false
+		return "", false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	exp, ok := s.live[ticket]
+	t, ok := s.live[ticket]
 	if !ok {
-		return false
+		return "", false
 	}
 	delete(s.live, ticket)
-	if time.Now().After(exp) {
-		return false
+	if time.Now().After(t.exp) {
+		return "", false
 	}
-	return true
+	return t.token, true
 }
 
 // gcLocked drops expired tickets. Caller holds s.mu.
 func (s *sseTicketStore) gcLocked() {
 	now := time.Now()
-	for k, exp := range s.live {
-		if now.After(exp) {
+	for k, t := range s.live {
+		if now.After(t.exp) {
 			delete(s.live, k)
 		}
 	}

@@ -52,7 +52,7 @@ func TestNotifyDaemonReloadAuthReachesAnHTTPSDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !notifyDaemonReloadAuth() {
+	if !notifyDaemonReloadAuth(config.DashboardPort()) {
 		t.Fatal("the reload must be reported as done")
 	}
 	if reloads.Load() != 1 {
@@ -75,7 +75,7 @@ func TestNotifyDaemonReloadAuthWithoutADaemon(t *testing.T) {
 	if err := config.SaveConfig(&config.EMOSConfig{Mode: config.ModePixi, Port: port}); err != nil {
 		t.Fatal(err)
 	}
-	if notifyDaemonReloadAuth() {
+	if notifyDaemonReloadAuth(config.DashboardPort()) {
 		t.Error("no daemon must be reported as not reloaded")
 	}
 }

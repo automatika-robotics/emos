@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,7 +11,7 @@ import (
 
 func TestSSETicketIssueConsumeOnce(t *testing.T) {
 	st := newSSETicketStore()
-	tkt, exp, err := st.Issue()
+	tkt, exp, err := st.Issue("tok")
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
@@ -20,21 +21,21 @@ func TestSSETicketIssueConsumeOnce(t *testing.T) {
 	if !exp.After(time.Now()) {
 		t.Fatalf("expiry not in the future: %v", exp)
 	}
-	if !st.Consume(tkt) {
-		t.Fatalf("first Consume should succeed")
+	if tok, ok := st.Consume(tkt); !ok || tok != "tok" {
+		t.Fatalf("first Consume = %q, %v, want the token it was issued for", tok, ok)
 	}
 	// Second Consume must fail — single use is the whole point.
-	if st.Consume(tkt) {
+	if _, ok := st.Consume(tkt); ok {
 		t.Fatalf("second Consume should fail")
 	}
 }
 
 func TestSSETicketEmptyOrUnknownRejected(t *testing.T) {
 	st := newSSETicketStore()
-	if st.Consume("") {
+	if _, ok := st.Consume(""); ok {
 		t.Fatalf("empty ticket should not consume")
 	}
-	if st.Consume("not-a-real-ticket") {
+	if _, ok := st.Consume("not-a-real-ticket"); ok {
 		t.Fatalf("unknown ticket should not consume")
 	}
 }
@@ -42,9 +43,9 @@ func TestSSETicketEmptyOrUnknownRejected(t *testing.T) {
 func TestSSETicketExpired(t *testing.T) {
 	st := newSSETicketStore()
 	st.ttl = 1 * time.Millisecond
-	tkt, _, _ := st.Issue()
+	tkt, _, _ := st.Issue("tok")
 	time.Sleep(10 * time.Millisecond)
-	if st.Consume(tkt) {
+	if _, ok := st.Consume(tkt); ok {
 		t.Fatalf("expired ticket must not consume")
 	}
 }
@@ -112,6 +113,54 @@ func TestSSETicketMiddlewareGatesSSE(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("replay status = %d, want 401", resp.StatusCode)
+	}
+}
+
+func TestARevokedDeviceLosesItsStreams(t *testing.T) {
+	interval := streamAuthInterval
+	streamAuthInterval = 10 * time.Millisecond
+	t.Cleanup(func() { streamAuthInterval = interval })
+
+	s := newTestServer(t, false)
+	s.jobs.New("busy", "recipe_pull", "demo") // never ends, so its stream does not either
+	srv := httptest.NewServer(s.router)
+	defer srv.Close()
+
+	closed := map[string]chan struct{}{}
+	for _, label := range []string{"phone", "laptop"} {
+		tok, _, err := s.auth.Pair(s.auth.FreshPairingCode(), label)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ticket, _, err := s.sseTickets.Issue(tok)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.Get(srv.URL + "/api/v1/jobs/busy/logs?ticket=" + ticket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		done := make(chan struct{})
+		closed[label] = done
+		go func() {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			close(done)
+		}()
+	}
+
+	if _, err := s.auth.RevokeMatching("phone"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-closed["phone"]:
+	case <-time.After(2 * time.Second):
+		t.Error("the revoked device's stream stayed open")
+	}
+	select {
+	case <-closed["laptop"]:
+		t.Error("a paired device lost its stream")
+	case <-time.After(100 * time.Millisecond):
 	}
 }
 

@@ -334,7 +334,7 @@ func TestAMapDownloadNeedsATicket(t *testing.T) {
 	if rec := get(t, s, "/maps/office/archive"); rec.Code != http.StatusUnauthorized {
 		t.Errorf("a download without a ticket = %d, want 401", rec.Code)
 	}
-	ticket, _, err := s.sseTickets.Issue()
+	ticket, _, err := s.sseTickets.Issue("")
 	if err != nil {
 		t.Fatal(err)
 	}

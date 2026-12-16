@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"time"
 )
@@ -127,20 +128,24 @@ func (r *Run) followNative(ctx context.Context, d *Declaration, entryPoint, name
 	timeout := time.NewTimer(trackingTimeout)
 	defer timeout.Stop()
 	ready := session.Ready()
+	untracked := fmt.Sprintf("Mapping is not tracking the robot after %.0f s. "+
+		"Check that the LiDAR and IMU are publishing. You can drive, but the map may come out tilted.",
+		trackingTimeout.Seconds())
 	for {
 		select {
 		case <-ready:
 			ready = nil
-			r.update(func(s *RunState) { s.Phase, s.Tracking = PhaseMapping, true })
+			r.update(func(s *RunState) {
+				s.Phase, s.Tracking = PhaseMapping, true
+				s.Warnings = slices.DeleteFunc(s.Warnings, func(w string) bool { return w == untracked })
+			})
 		case <-timeout.C:
 			r.update(func(s *RunState) {
 				if s.Phase != PhaseSettling {
 					return
 				}
 				s.Phase = PhaseMapping
-				s.Warnings = append(s.Warnings, fmt.Sprintf("Mapping is not tracking the robot after %.0f s. "+
-					"Check that the LiDAR and IMU are publishing. You can drive, but the map may come out tilted.",
-					trackingTimeout.Seconds()))
+				s.Warnings = append(s.Warnings, untracked)
 			})
 		case <-session.Done():
 			return session.Result()

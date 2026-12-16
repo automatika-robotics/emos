@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,11 +158,12 @@ func TestARobotThatIsNotTrackedCanStillBeDriven(t *testing.T) {
 		t.Errorf("want the operator told to check the sensors, got %q", state.Warnings)
 	}
 
-	// Tracking that starts late is still reported.
+	// Tracking that starts late is still reported, and ends that warning only.
+	d.say("Mapping warning: the IMU is silent")
 	_, changed := d.Watch()
 	d.say("Mapping ready: GLIM is tracking the robot.")
 	<-changed
-	if state := d.State(); state.Phase != PhaseMapping || !state.Tracking || len(state.Warnings) != 1 {
+	if state := d.State(); state.Phase != PhaseMapping || !state.Tracking || !slices.Equal(state.Warnings, []string{"the IMU is silent"}) {
 		t.Errorf("after tracking started = %+v", state)
 	}
 }

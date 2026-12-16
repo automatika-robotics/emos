@@ -323,13 +323,13 @@ func waitOut(sigs <-chan os.Signal, run *mapping.Run, phase mapping.Phase) (inte
 // runWarnings prints a run's warnings for the operator, each once.
 type runWarnings struct {
 	mu    sync.Mutex
-	shown int
+	shown map[string]bool // the run drops a warning that no longer holds
 	done  chan struct{}
 }
 
 // followWarnings prints the run's warnings as they come, until it ends.
 func followWarnings(run *mapping.Run) *runWarnings {
-	w := &runWarnings{done: make(chan struct{})}
+	w := &runWarnings{shown: map[string]bool{}, done: make(chan struct{})}
 	go func() {
 		defer close(w.done)
 		for {
@@ -348,8 +348,11 @@ func followWarnings(run *mapping.Run) *runWarnings {
 func (w *runWarnings) show(state mapping.RunState) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for ; w.shown < len(state.Warnings); w.shown++ {
-		ui.Warn(state.Warnings[w.shown])
+	for _, warning := range state.Warnings {
+		if !w.shown[warning] {
+			w.shown[warning] = true
+			ui.Warn(warning)
+		}
 	}
 }
 

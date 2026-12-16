@@ -209,6 +209,62 @@ launcher.add_pkg(
 launcher.bringup()
 ```
 
+## Detecting your own objects
+
+The small model inside our Vision component knows the 80 everyday objects of the [COCO](https://cocodataset.org) dataset. People are among them, but what if our robot works in a warehouse and we want it to tell us about forklifts? The model has never been taught what a forklift is and will usually call it a truck. We can fix that by training it on some pictures of our own.
+
+### 1. Collect some pictures
+
+Take the pictures where your robot will be working, ideally with its own camera, and draw boxes around the objects with a labelling tool such as [Roboflow](https://roboflow.com) or [CVAT](https://www.cvat.ai). You don't need thousands of them. When we try this with forklifts, 50 pictures are enough to get a usable detector. Keep in mind that the new model will only know the objects that you label, so if you still want it to see people, label them too. Once you are done, export the dataset in COCO format.
+
+### 2. Train the model
+
+For this part we need a machine with an NVIDIA GPU. It can be your workstation, and it does not need to have EMOS on it. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if you don't have it already, copy the dataset over and run:
+
+```shell
+uv run https://raw.githubusercontent.com/automatika-robotics/DEIM/main/finetune.py --data ./forklifts
+```
+
+This trains the same model that we have been using so far on your pictures, and saves the result as `forklifts_n.onnx`. With 300 pictures it takes about 10 minutes on an RTX class GPU and 4 Gb of its memory. The first run takes a few minutes more, as it has to download PyTorch.
+
+```{tip}
+The model also comes in two larger sizes, which you can train by adding `--size s` or `--size m`. They need about 10 GB and 15 GB of GPU memory, and will run slower on your robot.
+```
+
+### 3. See what it learned
+
+Next to the model you will find a picture called `forklifts_n_validation.jpg`. It shows what the model finds in some of your images that were kept aside during training. Green boxes are correct, red ones are wrong, and orange ones are objects that the model missed. The images with the most mistakes come first, so they also tell you what to take more pictures of if you want to train it again.
+
+### 4. Use it in the recipe
+
+Copy the `.onnx` file to your robot and give its path to the Vision component. The names of your objects are saved inside the file, so there is nothing else to set.
+
+```python
+vision_config = VisionConfig(
+    threshold=0.6,
+    enable_local_classifier=True,
+    local_classifier_model_path="/path/to/forklifts_n.onnx",
+)
+```
+
+Now we make the event look for a forklift instead of a person, and change what we ask the VLM.
+
+```python
+event_forklift_detected = Event(
+    detections.msg.labels.contains_any(["forklift"]),
+    on_change=True,
+    keep_event_delay=5,
+)
+
+fixed_prompt = FixedInput(
+    name="prompt",
+    msg_type="String",
+    fixed="A forklift has been detected. Describe what it is doing briefly.",
+)
+```
+
+Finally, set `trigger=event_forklift_detected` in the `visual_describer` and run the recipe again. The robot will now ignore the people walking by, and wake up its VLM when a forklift shows up.
+
 ---
 
 ```{tip}

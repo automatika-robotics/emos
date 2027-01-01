@@ -4,12 +4,15 @@
 package recordings
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -160,6 +163,71 @@ func (r *Run) Episode(number int) (*Episode, error) {
 		}
 	}
 	return nil, &ErrNoSuchEpisode{Run: r.Name, Number: number}
+}
+
+// Length is duration of the finished episodes of the run all together.
+func (r *Run) Length() time.Duration {
+	var length time.Duration
+	for _, episode := range r.Episodes {
+		if !episode.End.IsZero() {
+			length += episode.End.Sub(episode.Start)
+		}
+	}
+	return length
+}
+
+// WriteArchive writes the run as a zip to out.
+func (r *Run) WriteArchive(out io.Writer, episode *Episode) error {
+	var names []string
+	if episode == nil {
+		entries, err := os.ReadDir(r.Path)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if entry.Type().IsRegular() && entry.Name() != lockFile {
+				names = append(names, entry.Name())
+			}
+		}
+	} else {
+		names = []string{fmt.Sprintf("episode_%d.json", episode.Number)}
+		for _, name := range episode.files() {
+			if !slices.Contains(episode.Missing, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	archive := zip.NewWriter(out)
+	for _, name := range names {
+		info, err := os.Stat(filepath.Join(r.Path, name))
+		if err != nil {
+			return err
+		}
+		header, err := zip.FileInfoHeader(info)
+		if err != nil {
+			return err
+		}
+		header.Name = r.Name + "/" + name
+		// Store recorded data as it is
+		header.Method = zip.Store
+		if strings.HasSuffix(name, ".json") {
+			header.Method = zip.Deflate
+		}
+		packed, err := archive.CreateHeader(header)
+		if err != nil {
+			return err
+		}
+		file, err := os.Open(filepath.Join(r.Path, name))
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(packed, file)
+		file.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return archive.Close()
 }
 
 // What is what an episode is of, in the words its file has for it.

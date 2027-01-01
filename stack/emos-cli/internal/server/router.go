@@ -82,6 +82,15 @@ func (s *Server) buildRouter() http.Handler {
 			r.Delete("/mapping/sessions/{id}", s.handleMapSessionDiscard)
 			r.Post("/mapping/sessions/{id}/save", s.handleMapSessionSave)
 
+			r.Get("/recordings", s.handleRecordingsList)
+			r.Post("/recordings/repair", s.handleRecordingsRepair)
+			r.Get("/recordings/{run}", s.handleRecordedRunGet)
+			r.Delete("/recordings/{run}", s.handleRecordingDelete)
+			r.Get("/recordings/{run}/picture", s.handleRecordingPicture)
+			r.Get("/recordings/{run}/episodes/{number}", s.handleEpisodeGet)
+			r.Delete("/recordings/{run}/episodes/{number}", s.handleRecordingDelete)
+			r.Get("/recordings/{run}/episodes/{number}/picture", s.handleRecordingPicture)
+
 			r.Get("/runs", s.handleRunsList)
 			r.Post("/runs", s.handleRunsStart)
 			r.Get("/runs/{id}", s.handleRunGet)
@@ -101,6 +110,8 @@ func (s *Server) buildRouter() http.Handler {
 			r.Get("/jobs/{id}/logs", s.handleJobLogs)
 			r.Get("/maps/{name}/archive", s.handleMapArchive)
 			r.Get("/mapping/sessions/{id}/events", s.handleMapSessionEvents)
+			r.Get("/recordings/{run}/archive", s.handleRecordingArchive)
+			r.Get("/recordings/{run}/episodes/{number}/archive", s.handleRecordingArchive)
 		})
 	})
 
@@ -144,6 +155,8 @@ func isUntimed(r *http.Request) bool {
 		return strings.HasSuffix(path, "/events")
 	case strings.HasPrefix(path, "/maps/"):
 		return strings.HasSuffix(path, "/archive") || path == "/maps/import"
+	case strings.HasPrefix(path, "/recordings/"):
+		return strings.HasSuffix(path, "/archive")
 	}
 	return false
 }

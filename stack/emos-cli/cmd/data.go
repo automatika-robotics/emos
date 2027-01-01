@@ -192,7 +192,7 @@ func runDataRm(cmd *cobra.Command, args []string) error {
 		ui.Info("Left alone.")
 		return nil
 	}
-	if err := runner.RunRecordings(config.LoadConfig(), os.Stdout, append([]string{"rm"}, args...)...); err != nil {
+	if err := runner.RunRecordings(config.LoadConfig(), os.Stdout, os.Stderr, append([]string{"rm"}, args...)...); err != nil {
 		return err
 	}
 	ui.Success(fmt.Sprintf("Deleted %s.", what))
@@ -200,7 +200,7 @@ func runDataRm(cmd *cobra.Command, args []string) error {
 }
 
 func runDataRepair(cmd *cobra.Command, args []string) error {
-	return runner.RunRecordings(config.LoadConfig(), os.Stdout, "repair")
+	return runner.RunRecordings(config.LoadConfig(), os.Stdout, os.Stderr, "repair")
 }
 
 // noteRunState says that a run is being recorded, or was left unfinished.
@@ -217,15 +217,8 @@ func noteRunState(run *recordings.Run) {
 func runRows(runs []recordings.Run) [][]string {
 	rows := make([][]string, len(runs))
 	for i, run := range runs {
-		var (
-			length time.Duration
-			start  string
-		)
-		for _, episode := range run.Episodes {
-			if !episode.End.IsZero() {
-				length += episode.End.Sub(episode.Start)
-			}
-		}
+		var start string
+		length := run.Length()
 		if len(run.Episodes) > 0 {
 			start = run.Episodes[0].Start.Local().Format("2006-01-02 15:04")
 		}

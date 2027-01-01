@@ -20,6 +20,8 @@ const tickTopic = "/recording_tick"
 type Topic struct {
 	Name string
 	Type string
+	// Camera is set for a topic whose messages are pictures.
+	Camera bool
 	// Messages is how many messages arrived during the episode.
 	Messages int
 	// SentOnce is set when the last message from before the episode is kept
@@ -41,10 +43,7 @@ type Topic struct {
 // Topics counts the messages of each topic that arrived during the episode,
 // by name. It reads the index at the end of each file and no message.
 func (e *Episode) Topics() ([]Topic, error) {
-	from, to := uint64(e.Start.UnixNano()), uint64(math.MaxUint64)
-	if !e.End.IsZero() {
-		to = uint64(e.End.UnixNano())
-	}
+	from, to := e.window()
 	topics := map[string]*Topic{}
 	stamps := map[string][]uint64{}
 	for _, name := range e.files() {
@@ -57,7 +56,7 @@ func (e *Episode) Topics() ([]Topic, error) {
 				return
 			}
 			if topics[topic] == nil {
-				topics[topic] = &Topic{Name: topic, Type: kind}
+				topics[topic] = &Topic{Name: topic, Type: kind, Camera: isPicture(kind)}
 			}
 			if name == e.SentOnce {
 				topics[topic].SentOnce = true
@@ -81,6 +80,16 @@ func (e *Episode) Topics() ([]Topic, error) {
 	}
 	sort.Slice(found, func(i, j int) bool { return found[i].Name < found[j].Name })
 	return found, nil
+}
+
+// window is the time of the episode in nanoseconds, open at its end while the
+// episode has none.
+func (e *Episode) window() (from, to uint64) {
+	from, to = uint64(e.Start.UnixNano()), uint64(math.MaxUint64)
+	if !e.End.IsZero() {
+		to = uint64(e.End.UnixNano())
+	}
+	return from, to
 }
 
 // measure fills in what the arrival times of a topic's messages say, in

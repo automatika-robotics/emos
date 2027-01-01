@@ -15,18 +15,19 @@ import (
 // RunUISecurity runs Sugarcoat's ui_security tool with args in the environment
 // recipes run in, so it acts on the keys their UIs use. Output goes to out.
 func RunUISecurity(cfg *config.EMOSConfig, out io.Writer, args ...string) error {
-	return runSugarcoatTool(cfg, "ui_security", out, args)
+	return runSugarcoatTool(cfg, "ui_security", out, os.Stderr, args)
 }
 
 // RunRecordings runs Sugarcoat's recordings tool with args in the environment
-// recipes run in, as the user their recordings belong to. Output goes to out.
-func RunRecordings(cfg *config.EMOSConfig, out io.Writer, args ...string) error {
-	return runSugarcoatTool(cfg, "recordings", out, args)
+// recipes run in, as the user their recordings belong to. Output goes to out,
+// and what the tool refuses to failed.
+func RunRecordings(cfg *config.EMOSConfig, out, failed io.Writer, args ...string) error {
+	return runSugarcoatTool(cfg, "recordings", out, failed, args)
 }
 
 // runSugarcoatTool runs one of Sugarcoat's tools with args in the environment
 // recipes run in.
-func runSugarcoatTool(cfg *config.EMOSConfig, tool string, out io.Writer, args []string) error {
+func runSugarcoatTool(cfg *config.EMOSConfig, tool string, out, failed io.Writer, args []string) error {
 	s, err := newStrategy(cfg, "")
 	if err != nil {
 		return err
@@ -40,7 +41,7 @@ func runSugarcoatTool(cfg *config.EMOSConfig, tool string, out io.Writer, args [
 	cmd := s.Command(sugarcoatToolShell(tool, args))
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = out
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = failed
 	err = cmd.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {

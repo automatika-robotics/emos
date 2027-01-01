@@ -30,6 +30,13 @@ func every(step, first, last float64) []float64 {
 // small enough to have several of them.
 func writeMCAP(t *testing.T, run, name string, streams ...stream) {
 	t.Helper()
+	writeMessages(t, run, name, func(stream, int) []byte { return make([]byte, 64) }, streams...)
+}
+
+// writeMessages is writeMCAP with what each message holds: data gives the nth
+// message of a stream.
+func writeMessages(t *testing.T, run, name string, data func(s stream, n int) []byte, streams ...stream) {
+	t.Helper()
 	if err := os.MkdirAll(run, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +64,7 @@ func writeMCAP(t *testing.T, run, name string, streams ...stream) {
 	for i, s := range streams {
 		for n, seconds := range s.arrived {
 			stamp := uint64(began.Add(time.Duration(seconds * float64(time.Second))).UnixNano())
-			message := &mcap.Message{ChannelID: uint16(i + 1), Sequence: uint32(n), LogTime: stamp, PublishTime: stamp, Data: make([]byte, 64)}
+			message := &mcap.Message{ChannelID: uint16(i + 1), Sequence: uint32(n), LogTime: stamp, PublishTime: stamp, Data: data(s, n)}
 			if err := writer.WriteMessage(message); err != nil {
 				t.Fatal(err)
 			}

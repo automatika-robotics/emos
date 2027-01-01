@@ -358,6 +358,137 @@ paths:
           content:
             application/zip: {}
         "409": { description: the robot needs `emos map setup` first }
+  /recordings:
+    get:
+      summary: The runs of recipes that recorded, newest first
+      responses:
+        "200": { description: "ok; `bytes` is what the recordings take on disk and `free_bytes` what is left on it, and `unfinished` says a killed recipe left a run that a repair closes" }
+  /recordings/repair:
+    post:
+      summary: Close the episodes that killed recipes left open
+      responses:
+        "200": { description: "ok; `output` is what was closed, by run" }
+  /recordings/{run}:
+    get:
+      summary: One run, with its episodes by number
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: ok }
+        "404": { description: no such run }
+    delete:
+      summary: Delete a run
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: deleted }
+        "409": { description: a recipe is recording an episode of the run }
+  /recordings/{run}/picture:
+    get:
+      summary: The picture of the run's first episode that has one
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: the picture as the camera sent it, or a JPEG of a raw picture
+          content:
+            image/jpeg: {}
+        "204": { description: the run has no picture to show }
+        "422": { description: the picture cannot be read }
+  /recordings/{run}/archive:
+    get:
+      summary: Download a run as a zip (single-use ticket via ?ticket=)
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: application/zip
+          content:
+            application/zip: {}
+        "409": { description: "an episode of the run is being recorded, or a killed recipe left one open" }
+  /recordings/{run}/episodes/{number}:
+    get:
+      summary: One episode, with what its files hold of each topic
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema: { type: string }
+        - in: path
+          name: number
+          required: true
+          schema: { type: integer }
+      responses:
+        "200": { description: "ok; per topic how many messages arrived, its usual rate, how many a steady stream at that rate gives, its longest gap, and when its first and last message came" }
+        "404": { description: no such run or episode }
+        "422": { description: a file of the episode cannot be read }
+    delete:
+      summary: Delete an episode, with the files no other episode of its run needs
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema: { type: string }
+        - in: path
+          name: number
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: deleted }
+        "409": { description: a recipe is recording an episode of the run }
+  /recordings/{run}/episodes/{number}/picture:
+    get:
+      summary: The picture nearest the middle of an episode, or the newest one while it is recorded
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema: { type: string }
+        - in: path
+          name: number
+          required: true
+          schema: { type: integer }
+        - in: query
+          name: topic
+          description: the camera topic; the first one by name when left out
+          schema: { type: string }
+      responses:
+        "200":
+          description: the picture as the camera sent it, or a JPEG of a raw picture
+          content:
+            image/jpeg: {}
+        "204": { description: the episode has no picture to show }
+        "422": { description: the picture cannot be read }
+  /recordings/{run}/episodes/{number}/archive:
+    get:
+      summary: Download an episode as a zip of its own file and its data (single-use ticket via ?ticket=)
+      parameters:
+        - in: path
+          name: run
+          required: true
+          schema: { type: string }
+        - in: path
+          name: number
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: application/zip
+          content:
+            application/zip: {}
+        "409": { description: "the episode is being recorded, or a killed recipe left it open" }
   /mapping/sessions:
     get:
       summary: The running mapping session, if there is one, then the last one that ended

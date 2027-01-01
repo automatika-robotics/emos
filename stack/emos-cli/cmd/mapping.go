@@ -19,6 +19,7 @@ import (
 	"github.com/automatika-robotics/emos-cli/internal/runner"
 	"github.com/automatika-robotics/emos-cli/internal/ui"
 	"github.com/charmbracelet/x/term"
+	"github.com/dustin/go-humanize"
 	"github.com/spf13/cobra"
 )
 
@@ -817,10 +818,8 @@ func runMapExport(cmd *cobra.Command, args []string) error {
 	}
 	if mapExportDebug {
 		size := ""
-		if info, err := os.Stat(archive); err == nil && info.Size() >= 1<<30 {
-			size = fmt.Sprintf(" (%.1f GB)", float64(info.Size())/(1<<30))
-		} else if err == nil {
-			size = fmt.Sprintf(" (%.0f MB)", float64(info.Size())/(1<<20))
+		if info, err := os.Stat(archive); err == nil {
+			size = fmt.Sprintf(" (%s)", humanize.Bytes(uint64(info.Size())))
 		}
 		ui.Success(fmt.Sprintf("Packed '%s' for debugging: %s%s", name, archive, size))
 		if m, err := decl.Find(name); err == nil {

@@ -1,12 +1,14 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,6 +126,60 @@ func TestDashboardStopInterruptsTheRecipe(t *testing.T) {
 		t.Errorf("run = %s, want canceled", got.Status)
 	}
 	waitForLog(t, run.LogPath, "recipe stopping")
+}
+
+func TestRunLogStreamKeepsHalfWrittenAndLastLines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "run.log")
+	write := func(text string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		must(t, err)
+		_, err = f.WriteString(text)
+		must(t, err)
+		must(t, f.Close())
+	}
+	write("first\nhel")
+
+	lines := make(chan string, 8)
+	done := make(chan struct{})
+	ended := make(chan error, 1)
+	go func() {
+		ended <- tailLog(context.Background(), path, done, lines)
+		close(lines)
+	}()
+	next := func() string {
+		t.Helper()
+		select {
+		case line := <-lines:
+			return line
+		case <-time.After(3 * time.Second):
+			t.Fatal("no line came")
+			return ""
+		}
+	}
+	if got := next(); got != "first" {
+		t.Fatalf("line = %q, want the first", got)
+	}
+
+	// Let the half line be read before its end is written.
+	time.Sleep(50 * time.Millisecond)
+	write("lo world\n")
+	if got := next(); got != "hello world" {
+		t.Errorf("line = %q, want the whole line", got)
+	}
+
+	// End the run right after its last words, the last with no newline.
+	time.Sleep(50 * time.Millisecond)
+	write("last words\nand no newline")
+	close(done)
+	must(t, <-ended)
+	var last []string
+	for line := range lines {
+		last = append(last, line)
+	}
+	if want := []string{"last words", "and no newline"}; !slices.Equal(last, want) {
+		t.Errorf("lines after the run ended = %q, want %q", last, want)
+	}
 }
 
 func TestHandleRunsListEmpty(t *testing.T) {

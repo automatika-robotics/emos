@@ -11,9 +11,9 @@ import (
 )
 
 // tailLog opens a log file and streams lines through `out` until the context
-// cancels or `done` closes. It first replays the file from the start, then
-// polls for newly-appended lines (250ms cadence). Designed for run logs that
-// strictly grow; rotation isn't expected.
+// cancels or `done` closes and the rest of the file is sent. It first replays
+// the file from the start, then polls for newly-appended lines (250ms
+// cadence). Designed for run logs that strictly grow; rotation isn't expected.
 func tailLog(ctx context.Context, path string, done <-chan struct{}, out chan<- string) error {
 	// Wait briefly for the file to appear (the recipe may take a moment to
 	// open it) before giving up.
@@ -40,32 +40,42 @@ func tailLog(ctx context.Context, path string, done <-chan struct{}, out chan<- 
 	defer f.Close()
 
 	reader := bufio.NewReader(f)
+	// Keep the start of a line until its end is written
+	unfinished := ""
+	ended := false
 	for {
 		line, err := reader.ReadString('\n')
 		if err == nil {
 			select {
-			case out <- strings.TrimSuffix(line, "\n"):
+			case out <- unfinished + strings.TrimSuffix(line, "\n"):
 			case <-ctx.Done():
 				return ctx.Err()
 			}
+			unfinished = ""
 			continue
 		}
 		if err != io.EOF {
 			return err
+		}
+		unfinished += line
+		if ended {
+			// Send a last line that has no newline
+			if unfinished != "" {
+				select {
+				case out <- unfinished:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			return nil
 		}
 		// EOF — wait for more data, unless the run is finished.
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-done:
-			// Drain any final partial line and exit.
-			if line != "" {
-				select {
-				case out <- strings.TrimSuffix(line, "\n"):
-				default:
-				}
-			}
-			return nil
+			// Read what was written just before the run ended
+			ended = true
 		case <-time.After(250 * time.Millisecond):
 		}
 	}

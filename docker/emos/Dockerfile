@@ -99,10 +99,11 @@ COPY --from=builder /etc/apt/sources.list.d/ /etc/apt/sources.list.d/
 COPY --from=builder /etc/apt/trusted.gpg.d/ /etc/apt/trusted.gpg.d/
 
 # Runtime-only system dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends --no-upgrade \
     portaudio19-dev \
     jq \
     ros-${ROS_DISTRO}-rmw-zenoh-cpp \
+    ros-${ROS_DISTRO}-rosbag2-storage-mcap \
     ros-${ROS_DISTRO}-moveit-msgs \
     ros-${ROS_DISTRO}-control-msgs \
     libomp-dev \

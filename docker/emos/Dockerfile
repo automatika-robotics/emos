@@ -3,6 +3,8 @@
 # Must be run from the repo root so COPY stack/... works.
 
 ARG ROS_DISTRO=jazzy
+# Set the LLVM version for AdaptiveCpp
+ARG LLVM_VERSION=17
 
 # =============================================================================
 # Stage 1: Builder
@@ -10,6 +12,7 @@ ARG ROS_DISTRO=jazzy
 FROM ros:${ROS_DISTRO}-ros-base AS builder
 
 ARG ROS_DISTRO
+ARG LLVM_VERSION
 ENV ROS_DISTRO=${ROS_DISTRO}
 ENV ROS_ROOT=/opt/ros/${ROS_DISTRO}
 ENV ROS_WS=/tmp/ros2_ws
@@ -62,7 +65,7 @@ RUN pip install --no-cache-dir --only-binary=llama-cpp-python \
 
 # Install kompass-core with GPU support (also works on non-GPU machines)
 ADD https://raw.githubusercontent.com/automatika-robotics/kompass-core/main/build_dependencies/install_gpu.sh /tmp/install_gpu.sh
-RUN chmod +x /tmp/install_gpu.sh && /tmp/install_gpu.sh && rm /tmp/install_gpu.sh
+RUN chmod +x /tmp/install_gpu.sh && /tmp/install_gpu.sh --llvm-version ${LLVM_VERSION} && rm /tmp/install_gpu.sh
 
 # --- Build EMOS packages ---
 WORKDIR ${ROS_WS}/src
@@ -77,15 +80,23 @@ RUN /bin/bash -c "source ${ROS_ROOT}/setup.bash && \
     --cmake-args -DCMAKE_BUILD_TYPE=Release" \
     && rm -rf ${ROS_WS} /root/.ros /tmp/*
 
+# Remove the setup files of colcon, to keep the ones of ROS in the final image
+RUN rm ${ROS_ROOT}/setup.* ${ROS_ROOT}/local_setup.*
+
 # =============================================================================
 # Stage 2: Final
 # =============================================================================
 FROM ros:${ROS_DISTRO}-ros-base
 
 ARG ROS_DISTRO
+ARG LLVM_VERSION
 ENV ROS_DISTRO=${ROS_DISTRO}
 ENV ROS_ROOT=/opt/ros/${ROS_DISTRO}
 ENV DEBIAN_FRONTEND=noninteractive
+
+# Copy the package sources of the builder, to install its LLVM
+COPY --from=builder /etc/apt/sources.list.d/ /etc/apt/sources.list.d/
+COPY --from=builder /etc/apt/trusted.gpg.d/ /etc/apt/trusted.gpg.d/
 
 # Runtime-only system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -95,6 +106,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-${ROS_DISTRO}-moveit-msgs \
     ros-${ROS_DISTRO}-control-msgs \
     libomp-dev \
+    libompl-dev \
+    libfcl-dev \
+    libode-dev \
+    libboost-serialization-dev \
+    libboost-filesystem-dev \
+    libboost-system-dev \
+    ocl-icd-libopencl1 \
+    llvm-${LLVM_VERSION} \
+    lld-${LLVM_VERSION} \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy built ROS install space from builder

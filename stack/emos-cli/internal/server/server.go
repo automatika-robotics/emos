@@ -142,7 +142,11 @@ func (s *Server) Scheme() string {
 
 // Run blocks until ctx is canceled or the listener errors out.
 func (s *Server) Run(ctx context.Context) error {
-	port, err := portFromAddr(s.opts.Addr)
+	_, portText, err := net.SplitHostPort(s.opts.Addr)
+	if err != nil {
+		return err
+	}
+	port, err := strconv.Atoi(portText)
 	if err != nil {
 		return err
 	}
@@ -345,14 +349,6 @@ func (s *Server) modeOrUnknown() config.InstallMode {
 		return "unknown"
 	}
 	return s.cfg.Mode
-}
-
-func portFromAddr(addr string) (int, error) {
-	_, p, err := net.SplitHostPort(addr)
-	if err != nil {
-		return 0, err
-	}
-	return strconv.Atoi(p)
 }
 
 // slogErrorWriter routes net/http's internal Logger output through slog.

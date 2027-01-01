@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -44,9 +45,9 @@ var configShowCmd = &cobra.Command{
 		}
 
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintf(w, "  Identity:\t%s\n", display(cfg.Name))
-		fmt.Fprintf(w, "  Mode:\t%s\n", display(string(cfg.Mode)))
-		fmt.Fprintf(w, "  ROS distro:\t%s\n", display(cfg.ROSDistro))
+		fmt.Fprintf(w, "  Identity:\t%s\n", cmp.Or(cfg.Name, "(unset)"))
+		fmt.Fprintf(w, "  Mode:\t%s\n", cmp.Or(string(cfg.Mode), "(unset)"))
+		fmt.Fprintf(w, "  ROS distro:\t%s\n", cmp.Or(cfg.ROSDistro, "(unset)"))
 		if lic := config.LoadLicense(); lic != nil {
 			fmt.Fprintf(w, "  License:\t%s\n", redact(lic.Key))
 		}
@@ -66,8 +67,12 @@ var configShowCmd = &cobra.Command{
 		fmt.Fprintf(w, "  Config file:\t%s\n", config.ConfigFile)
 
 		paired := cfg.PairedDeviceCount()
+		pairing := "no"
+		if cfg.Auth.PairingCodeHash != "" {
+			pairing = "yes"
+		}
 		fmt.Fprintln(w, "")
-		fmt.Fprintf(w, "  Pairing configured:\t%s\n", yesNo(cfg.Auth.PairingCodeHash != ""))
+		fmt.Fprintf(w, "  Pairing configured:\t%s\n", pairing)
 		fmt.Fprintf(w, "  Active tokens:\t%d\n", paired)
 
 		dashUnit := config.DashboardServiceName
@@ -375,20 +380,6 @@ The actual install on disk (container, native packages, pixi project) is unaffec
 }
 
 // --- helpers ------------------------------------------------------------
-
-func display(s string) string {
-	if s == "" {
-		return "(unset)"
-	}
-	return s
-}
-
-func yesNo(b bool) string {
-	if b {
-		return "yes"
-	}
-	return "no"
-}
 
 // redact keeps the last four characters visible so a user can confirm.
 // Anything shorter is fully redacted.

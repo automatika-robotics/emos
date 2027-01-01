@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -194,7 +195,7 @@ func packageRows(out string, commits map[string]string) []packageRow {
 	row := func(name, source string) packageRow {
 		value, found := versions[name]
 		if found && commits != nil && source != "" {
-			value = orUnknown(commits[source])
+			value = cmp.Or(commits[source], "unknown")
 		}
 		return packageRow{name, value, found}
 	}
@@ -237,7 +238,7 @@ func workspaceCommits(dir string) map[string]string {
 func imageCommits(image string) map[string]string {
 	commits := parseStackLabel(container.ImageLabel(image, "io.emos.stack"))
 	if rev := container.ImageLabel(image, "org.opencontainers.image.revision"); rev != "" {
-		commits["emos"] = shortCommit(rev)
+		commits["emos"] = rev[:min(len(rev), 7)]
 	}
 	return commits
 }
@@ -261,20 +262,6 @@ func gitShortHead(dir string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
-}
-
-func shortCommit(sha string) string {
-	if len(sha) > 7 {
-		return sha[:7]
-	}
-	return sha
-}
-
-func orUnknown(commit string) string {
-	if commit == "" {
-		return "unknown"
-	}
-	return commit
 }
 
 // printChannel says when this binary follows the nightly builds, and how to
@@ -313,7 +300,7 @@ func pluginLabel(p config.PluginInfo) string {
 		label = fmt.Sprintf("%s (%s)", name, p.Slug)
 	}
 	if config.Channel() == "dev" {
-		label += " @ " + orUnknown(gitShortHead(filepath.Join(config.PluginSrcDir(), p.Slug)))
+		label += " @ " + cmp.Or(gitShortHead(filepath.Join(config.PluginSrcDir(), p.Slug)), "unknown")
 	}
 	return label
 }

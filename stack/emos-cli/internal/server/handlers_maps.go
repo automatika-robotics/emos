@@ -226,11 +226,11 @@ func (s *Server) writeToolErr(w http.ResponseWriter, err error, said *bytes.Buff
 
 // withLastLine adds the last line a failed tool printed to its error.
 func withLastLine(err error, said *bytes.Buffer) error {
-	out := strings.TrimSpace(said.String())
-	if out == "" {
+	line := lastNonEmptyLine(said.String())
+	if line == "" {
 		return err
 	}
-	return fmt.Errorf("%w: %s", err, out[strings.LastIndexByte(out, '\n')+1:])
+	return fmt.Errorf("%w: %s", err, line)
 }
 
 func (s *Server) handleMapGet(w http.ResponseWriter, r *http.Request) {

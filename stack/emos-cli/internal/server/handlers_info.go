@@ -23,13 +23,14 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 // handleInfo describes the install in one structured payload
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
+	hostname, _ := os.Hostname()
 	resp := map[string]any{
 		"version":     config.Version,
 		"channel":     config.Channel(),
 		"name":        s.opts.DeviceName,
 		"started_at":  s.startedAt,
 		"uptime":      time.Since(s.startedAt).Round(time.Second).String(),
-		"hostname":    hostname(),
+		"hostname":    hostname,
 		"platform":    runtime.GOOS + "/" + runtime.GOARCH,
 		"home_dir":    config.HomeDir,
 		"recipes_dir": config.RecipesDir,
@@ -104,10 +105,4 @@ func (s *Server) handleRobot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, info)
-}
-
-// hostname returns the device hostname stripped of any .local suffix.
-func hostname() string {
-	h, _ := os.Hostname()
-	return h
 }

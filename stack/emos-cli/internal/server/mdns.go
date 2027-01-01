@@ -117,10 +117,3 @@ func registerMDNS(instance, host string, port int, ips, txt []string, log *slog.
 	}
 	return s, nil
 }
-
-// LocalIPv4Strings re-exports netinfo.LocalIPv4Strings under the server
-// package's name
-func LocalIPv4Strings() []string { return netinfo.LocalIPv4Strings() }
-
-// PreferredLANIPv4 — see LocalIPv4Strings.
-func PreferredLANIPv4() string { return netinfo.PreferredLANIPv4() }

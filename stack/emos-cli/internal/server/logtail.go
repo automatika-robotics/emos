@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -43,7 +44,7 @@ func tailLog(ctx context.Context, path string, done <-chan struct{}, out chan<- 
 		line, err := reader.ReadString('\n')
 		if err == nil {
 			select {
-			case out <- trimNewline(line):
+			case out <- strings.TrimSuffix(line, "\n"):
 			case <-ctx.Done():
 				return ctx.Err()
 			}
@@ -60,7 +61,7 @@ func tailLog(ctx context.Context, path string, done <-chan struct{}, out chan<- 
 			// Drain any final partial line and exit.
 			if line != "" {
 				select {
-				case out <- trimNewline(line):
+				case out <- strings.TrimSuffix(line, "\n"):
 				default:
 				}
 			}
@@ -68,11 +69,4 @@ func tailLog(ctx context.Context, path string, done <-chan struct{}, out chan<- 
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
-}
-
-func trimNewline(s string) string {
-	if n := len(s); n > 0 && s[n-1] == '\n' {
-		return s[:n-1]
-	}
-	return s
 }

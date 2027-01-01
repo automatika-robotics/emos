@@ -15,6 +15,7 @@ import (
 
 	"github.com/automatika-robotics/emos-cli/internal/config"
 	"github.com/automatika-robotics/emos-cli/internal/installer"
+	"github.com/automatika-robotics/emos-cli/internal/netinfo"
 	"github.com/automatika-robotics/emos-cli/internal/server"
 	"github.com/automatika-robotics/emos-cli/internal/ui"
 	"github.com/automatika-robotics/emos-cli/internal/webui"
@@ -168,7 +169,7 @@ func dashboardURLs(addr, deviceName, scheme string) []string {
 		urls = append(urls, fmt.Sprintf("%s://%s.local:%s", scheme, deviceName, port))
 	}
 	urls = append(urls, fmt.Sprintf("%s://localhost:%s", scheme, port))
-	for _, ip := range server.LocalIPv4Strings() {
+	for _, ip := range netinfo.LocalIPv4Strings() {
 		urls = append(urls, fmt.Sprintf("%s://%s:%s", scheme, ip, port))
 	}
 	urls = append(urls, fmt.Sprintf("%s://emos.local:%s", scheme, port))
@@ -242,7 +243,7 @@ func qrURL(addr, scheme string) string {
 	if host != "" && host != "0.0.0.0" && host != "::" && host != "localhost" {
 		return fmt.Sprintf("%s://%s:%s", scheme, host, port)
 	}
-	if ip := server.PreferredLANIPv4(); ip != "" {
+	if ip := netinfo.PreferredLANIPv4(); ip != "" {
 		return fmt.Sprintf("%s://%s:%s", scheme, ip, port)
 	}
 	return fmt.Sprintf("%s://emos.local:%s", scheme, port)

@@ -15,6 +15,18 @@ import (
 // RunUISecurity runs Sugarcoat's ui_security tool with args in the environment
 // recipes run in, so it acts on the keys their UIs use. Output goes to out.
 func RunUISecurity(cfg *config.EMOSConfig, out io.Writer, args ...string) error {
+	return runSugarcoatTool(cfg, "ui_security", out, args)
+}
+
+// RunRecordings runs Sugarcoat's recordings tool with args in the environment
+// recipes run in, as the user their recordings belong to. Output goes to out.
+func RunRecordings(cfg *config.EMOSConfig, out io.Writer, args ...string) error {
+	return runSugarcoatTool(cfg, "recordings", out, args)
+}
+
+// runSugarcoatTool runs one of Sugarcoat's tools with args in the environment
+// recipes run in.
+func runSugarcoatTool(cfg *config.EMOSConfig, tool string, out io.Writer, args []string) error {
 	s, err := newStrategy(cfg, "")
 	if err != nil {
 		return err
@@ -25,7 +37,7 @@ func RunUISecurity(cfg *config.EMOSConfig, out io.Writer, args ...string) error 
 			return err
 		}
 	}
-	cmd := s.Command(uiSecurityShell(args))
+	cmd := s.Command(sugarcoatToolShell(tool, args))
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = out
 	cmd.Stderr = os.Stderr
@@ -33,7 +45,7 @@ func RunUISecurity(cfg *config.EMOSConfig, out io.Writer, args ...string) error 
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		// The tool has said what went wrong.
-		return fmt.Errorf("ui_security exited with status %d", exit.ExitCode())
+		return fmt.Errorf("%s exited with status %d", tool, exit.ExitCode())
 	}
 	return err
 }
@@ -99,12 +111,12 @@ func StartTool(cfg *config.EMOSConfig, shell string, out io.Writer) (*RunHandle,
 	return StartProcess(cmd)
 }
 
-func uiSecurityShell(args []string) string {
+func sugarcoatToolShell(tool string, args []string) string {
 	quoted := make([]string, len(args))
 	for i, a := range args {
 		quoted[i] = shellQuote(a)
 	}
-	return strings.Join(append([]string{"ros2 run automatika_ros_sugar ui_security"}, quoted...), " ")
+	return strings.Join(append([]string{"ros2 run automatika_ros_sugar " + tool}, quoted...), " ")
 }
 
 // ensureRunning starts the container if it is stopped, without the restart a

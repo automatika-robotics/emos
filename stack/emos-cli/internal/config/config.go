@@ -248,6 +248,7 @@ var (
 	MapsDir        string // ~/emos/maps: maps EMOS itself built
 	MapArchivesDir string // ~/emos/map-archives: exported map packages
 	UISecurityDir  string // ~/emos/.ui-security: UI API keys and certificate
+	RecordingsDir  string // ~/emos/recordings: what recipes recorded
 )
 
 func Init() {
@@ -264,6 +265,7 @@ func Init() {
 	// so a subdirectory of archives would show up as a map.
 	MapArchivesDir = filepath.Join(HomeDir, "emos", "map-archives")
 	UISecurityDir = filepath.Join(HomeDir, "emos", ".ui-security")
+	RecordingsDir = filepath.Join(HomeDir, "emos", "recordings")
 }
 
 // PluginSrcDir is where robot-plugin sources are cloned (one subdir per

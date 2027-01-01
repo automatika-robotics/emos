@@ -38,6 +38,29 @@ func TestUISecurityRunsInTheRecipesEnvironment(t *testing.T) {
 	}
 }
 
+func TestRecordingsRunsSugarcoatsToolInTheRecipesEnvironment(t *testing.T) {
+	withTempDirs(t)
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "pixi"), []byte("#!/bin/sh\nshift 3\nexec \"$@\"\n"), 0o755)
+	// ros2 run <pkg> <exe> <args...>: shows what it was asked to run, and refuses.
+	os.WriteFile(filepath.Join(bin, "ros2"), []byte("#!/bin/sh\necho \"$@\"\nexit 1\n"), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	project := t.TempDir()
+	os.MkdirAll(filepath.Join(project, "install"), 0o755)
+	os.WriteFile(filepath.Join(project, "pixi.toml"), nil, 0o644)
+	os.WriteFile(filepath.Join(project, "install", "setup.sh"), nil, 0o644)
+	cfg := &config.EMOSConfig{Mode: config.ModePixi, PixiProjectDir: project}
+
+	var out bytes.Buffer
+	err := RunRecordings(cfg, &out, "rm", "pick and place_20261230_181508", "2")
+	if want := "run automatika_ros_sugar recordings rm pick and place_20261230_181508 2\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("ros2 was asked for %q, want %q", out.String(), want)
+	}
+	if err == nil || !strings.Contains(err.Error(), "recordings exited with status 1") {
+		t.Errorf("err = %v, want the tool's exit status", err)
+	}
+}
+
 func TestUISecurityReportsTheToolsFailureQuietly(t *testing.T) {
 	withTempDirs(t)
 	bin := t.TempDir()

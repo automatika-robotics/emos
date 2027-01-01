@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"syscall"
 )
 
 func docker(args ...string) *exec.Cmd {
@@ -84,14 +86,26 @@ func HasNVIDIARuntime() bool {
 }
 
 func Run(name, image string, extraArgs ...string) error {
+	// Make the recordings folder as the user, before a recipe makes it as root
+	os.MkdirAll(os.Getenv("HOME")+"/emos/recordings", 0755)
 	args := []string{
 		"run", "-d", "-it",
 		"--restart", "always",
 		"--privileged",
 		"-v", "/dev/bus/usb:/dev/bus/usb",
 		"-v", os.Getenv("HOME") + "/emos:/emos",
+		// Mount it at the home of the container too, where ~/emos is looked for
+		// TODO: The previous mount can be removed after daugther packages
+		// use only this location.
+		"-v", os.Getenv("HOME") + "/emos:/root/emos",
 		"--name", name,
 		"--network", "host",
+	}
+	// Size /dev/shm to half the machine's memory, as it is without a container
+	var machine syscall.Sysinfo_t
+	if err := syscall.Sysinfo(&machine); err == nil {
+		half := uint64(machine.Totalram) * uint64(machine.Unit) / 2
+		args = append(args, "--shm-size", strconv.FormatUint(half, 10))
 	}
 	if HasNVIDIARuntime() {
 		args = append(args, "--runtime", "nvidia", "--gpus=all")

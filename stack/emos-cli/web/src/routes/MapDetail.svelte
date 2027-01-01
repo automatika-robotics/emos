@@ -2,7 +2,7 @@
   import { link, navigate } from '$lib/router';
   import { ArrowLeft, Check, CheckCircle2, AlertTriangle, Download, Trash2, Loader2 } from 'lucide-svelte';
   import { useMap, useMaps, useUseMap, useDeleteMap } from '$lib/queries';
-  import { cellSize, confirmDelete, confirmUse, downloadMap, formatBytes, gridExtent, reportMapError, vendorDownload } from '$lib/maps';
+  import { cellSize, confirmDelete, confirmUse, downloadMap, formatBytes, gridExtent, reportError, vendorDownload } from '$lib/maps';
   import Empty from '$components/Empty.svelte';
   import MapImage from '$components/MapImage.svelte';
 
@@ -29,7 +29,7 @@
     try {
       await $use.mutateAsync(name);
     } catch (err) {
-      await reportMapError(`Could not make ${name} active`, err);
+      await reportError(`Could not make ${name} active`, err);
     }
   }
 
@@ -40,7 +40,7 @@
       await $remove.mutateAsync(name);
       navigate('/maps');
     } catch (err) {
-      await reportMapError(`Could not delete ${name}`, err);
+      await reportError(`Could not delete ${name}`, err);
     }
   }
 
@@ -48,7 +48,7 @@
     try {
       await downloadMap(name, $maps.data?.kind === 'vendor');
     } catch (err) {
-      await reportMapError(`Could not download ${name}`, err);
+      await reportError(`Could not download ${name}`, err);
     }
   }
 </script>

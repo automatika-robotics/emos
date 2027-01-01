@@ -19,7 +19,7 @@
   import { keys, settled, useDiscardMapSession, useMaps, useMapSession, useSaveMapSession } from '$lib/queries';
   import { openSSE } from '$lib/sse';
   import { confirm } from '$lib/dialog';
-  import { reportMapError } from '$lib/maps';
+  import { reportError } from '$lib/maps';
   import { BEFORE_DRIVING, PHASE_LABEL, WHILE_DRIVING, sentence, vendorAdvice } from '$lib/mapping';
   import { formatDuration } from '$lib/time';
   import Empty from '$components/Empty.svelte';
@@ -112,7 +112,7 @@
       await $save.mutateAsync(id);
     } catch (err) {
       asked = null;
-      await reportMapError('Could not save the map', err);
+      await reportError('Could not save the map', err);
     }
   }
 
@@ -131,7 +131,7 @@
       await $discard.mutateAsync(id);
     } catch (err) {
       asked = before;
-      await reportMapError('Could not discard the session', err);
+      await reportError('Could not discard the session', err);
     }
   }
 </script>

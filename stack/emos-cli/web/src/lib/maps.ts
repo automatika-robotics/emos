@@ -17,15 +17,15 @@ export function cellSize(grid: MapGrid): string {
 }
 
 export function formatBytes(bytes: number): string {
-  if (bytes >= 1 << 30) return `${(bytes / (1 << 30)).toFixed(1)} GB`;
-  if (bytes >= 1 << 20) return `${(bytes / (1 << 20)).toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1024))} kB`;
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1000))} kB`;
 }
 
 /** The download of a map that the robot's own software packs, while it runs. */
 export const vendorDownload = writable<{ map: string; doing: 'Packing' | 'Downloading' } | null>(null);
 
-function saveAs(href: string, filename: string): void {
+export function saveAs(href: string, filename: string): void {
   const a = document.createElement('a');
   a.href = href;
   a.download = filename;
@@ -82,8 +82,8 @@ export function confirmDelete(m: MapInfo): Promise<boolean> {
   });
 }
 
-/** Tells the operator a map action did not work, in the server's words. */
-export async function reportMapError(title: string, err: unknown): Promise<void> {
+/** Tells the operator an action did not work, in the server's words. */
+export async function reportError(title: string, err: unknown): Promise<void> {
   const message = err instanceof ApiException ? err.message : String(err);
   await confirmDialog({ title, message, confirmLabel: 'OK', cancelLabel: 'Dismiss' });
 }

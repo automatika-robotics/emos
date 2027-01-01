@@ -245,10 +245,12 @@ func (w jobLogWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// lastNonEmptyLine is the last line of s that says something. The line ros2
+// run closes a failed tool's output with is not one.
 func lastNonEmptyLine(s string) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		if t := strings.TrimSpace(lines[i]); t != "" {
+		if t := strings.TrimSpace(lines[i]); t != "" && !strings.HasPrefix(t, "[ros2run]:") {
 			return t
 		}
 	}

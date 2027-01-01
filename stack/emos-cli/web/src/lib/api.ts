@@ -237,6 +237,71 @@ export interface MapSession {
   log_path: string;
 }
 
+// RecordedRun is what one launch of a recipe recorded, as episodes.
+export interface RecordedRun {
+  name: string;
+  episode_count: number;
+  start: string;
+  length_s: number;    // its finished episodes together
+  bytes: number;
+  recording: boolean;  // a recipe is recording an episode of it
+  unfinished: boolean; // a killed recipe left an episode of it open
+}
+
+// RecordingsView is the recording runs, newest first, and the disk they are on.
+export interface RecordingsView {
+  path: string;
+  bytes: number;
+  free_bytes: number;
+  unfinished: boolean; // some run needs a repair
+  runs: RecordedRun[];
+}
+
+export type EpisodeStatus = 'recording' | 'saved' | 'cut_short' | 'incomplete';
+
+// RecordedEpisode is one episode of a run. One of task, reason and action says
+// what it is of.
+export interface RecordedEpisode {
+  number: number;
+  task?: string;
+  reason?: string;  // why an event kept it
+  action?: string;  // the action server whose goal it is of
+  start: string;
+  end?: string;     // absent while it is being recorded
+  status: EpisodeStatus;
+  result?: string;  // how the goal of an action ended
+  bytes: number;    // episodes of a run can share files
+}
+
+export interface RecordedRunDetail extends RecordedRun {
+  path: string;
+  episodes: RecordedEpisode[];
+}
+
+// RecordedTopic is what an episode holds of one topic.
+export interface RecordedTopic {
+  name: string;
+  type: string;
+  camera?: boolean;       // its messages are pictures
+  messages: number;
+  sent_once?: boolean;    // its last message from before the episode is kept, as for a map
+  rate?: number;          // usual messages a second; absent when too few came to tell
+  steady?: number;        // what a steady stream at that rate gives from first to last
+  longest_gap_s?: number;
+  first?: string;
+  last?: string;
+}
+
+export interface EpisodeDetail extends RecordedEpisode {
+  run: string;
+  goal?: unknown;      // the goal of an action
+  files: string[];
+  sent_once?: string;
+  missing?: string[];  // files of the episode that are not on disk
+  lost?: string[];     // files the recorder could not keep
+  topics: RecordedTopic[];
+}
+
 export type RunStatus = 'preparing' | 'running' | 'finished' | 'failed' | 'canceled';
 
 export interface Run {
@@ -322,6 +387,10 @@ async function mapArchivePath(name: string): Promise<string> {
   return `/maps/${encodeURIComponent(name)}/archive?ticket=${encodeURIComponent(ticket)}`;
 }
 
+// A run's place in the API, or that of one of its episodes.
+const recordingPath = (run: string, episode?: number): string =>
+  `/recordings/${encodeURIComponent(run)}` + (episode === undefined ? '' : `/episodes/${episode}`);
+
 // ---- Endpoints ----
 
 export const api = {
@@ -392,6 +461,26 @@ export const api = {
     request<MapSession>(`/mapping/sessions/${encodeURIComponent(id)}/save`, { method: 'POST' }),
   mapSessionDiscard: (id: string) =>
     request<MapSession>(`/mapping/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  recordings: () => request<RecordingsView>('/recordings'),
+  recordedRun: (run: string) => request<RecordedRunDetail>(recordingPath(run)),
+  recordedEpisode: (run: string, episode: number) =>
+    request<EpisodeDetail>(recordingPath(run, episode)),
+  // The picture of a run, or of an episode from the camera named. Null when
+  // the recording has none.
+  recordingPicture: async (run: string, episode?: number, topic?: string) => {
+    const from = topic ? `?topic=${encodeURIComponent(topic)}` : '';
+    const answer = await requestFile(recordingPath(run, episode) + '/picture' + from);
+    return answer.status === 204 ? null : answer.blob();
+  },
+  recordingDelete: (run: string, episode?: number) =>
+    request<void>(recordingPath(run, episode), { method: 'DELETE' }),
+  // Answers with what the repair closed.
+  recordingsRepair: () => request<{ output: string }>('/recordings/repair', { method: 'POST' }),
+  recordingArchiveURL: async (run: string, episode?: number) => {
+    const { ticket } = await api.authSSETicket();
+    return `${API_BASE}${recordingPath(run, episode)}/archive?ticket=${encodeURIComponent(ticket)}`;
+  },
 
   runs: () => request<Run[]>('/runs'),
   runStart: (recipe: string, opts: { rmw?: string } = {}) =>

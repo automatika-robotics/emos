@@ -423,7 +423,9 @@ func TestDeletingARecordingAsksSugarcoatsTool(t *testing.T) {
 func TestARecordingsToolThatRefusesSaysWhy(t *testing.T) {
 	s, dir := newRecordingsServer(t, true)
 	addEpisode(t, filepath.Join(dir, "pick_20261230_181500"), 1, 0, 5, nil)
-	sugarcoatTool(t, s, `echo "An episode of run 'pick_20261230_181500' is being recorded" >&2; exit 1`)
+	// ros2 run closes the output of a tool that failed with a line of its own.
+	sugarcoatTool(t, s, `echo "An episode of run 'pick_20261230_181500' is being recorded" >&2
+echo "[ros2run]: Process exited with failure 1" >&2; exit 1`)
 
 	rec := send(t, s, http.MethodDelete, "/recordings/pick_20261230_181500", nil)
 	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "is being recorded") {

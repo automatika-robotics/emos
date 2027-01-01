@@ -4,7 +4,7 @@
   import { link } from '$lib/router';
   import { keys, useMaps, useMapSessions, useUseMap, useDeleteMap, useImportMap } from '$lib/queries';
   import { ApiException, type MapInfo } from '$lib/api';
-  import { confirmDelete, confirmUse, downloadMap, reportMapError } from '$lib/maps';
+  import { confirmDelete, confirmUse, downloadMap, reportError } from '$lib/maps';
   import { PHASE_LABEL, runningSession } from '$lib/mapping';
   import { relTime } from '$lib/time';
   import Empty from '$components/Empty.svelte';
@@ -39,7 +39,7 @@
     try {
       await $use.mutateAsync(m.name);
     } catch (err) {
-      await reportMapError(`Could not make ${m.name} active`, err);
+      await reportError(`Could not make ${m.name} active`, err);
     }
   }
 
@@ -48,7 +48,7 @@
     try {
       await $remove.mutateAsync(m.name);
     } catch (err) {
-      await reportMapError(`Could not delete ${m.name}`, err);
+      await reportError(`Could not delete ${m.name}`, err);
     }
   }
 
@@ -56,7 +56,7 @@
     try {
       await downloadMap(m.name, $maps.data?.kind === 'vendor');
     } catch (err) {
-      await reportMapError(`Could not download ${m.name}`, err);
+      await reportError(`Could not download ${m.name}`, err);
     }
   }
 
@@ -67,7 +67,7 @@
     try {
       await $importMap.mutateAsync(archive);
     } catch (err) {
-      await reportMapError('Could not import the map', err);
+      await reportError('Could not import the map', err);
     }
   }
 </script>

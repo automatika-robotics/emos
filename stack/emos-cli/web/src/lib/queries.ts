@@ -2,7 +2,7 @@
 // (e.g. after a recipe pull finishes) one-liner-clean from any component.
 
 import { createQuery, createMutation, useQueryClient, type CreateQueryResult } from '@tanstack/svelte-query';
-import { api, ApiException, type MapSession } from './api';
+import { api, ApiException, type MapSession, type RecordedRunDetail } from './api';
 import { isPluginJob, startedPluginJobs } from './pluginJobs';
 
 export const keys = {
@@ -22,6 +22,9 @@ export const keys = {
   map: (name: string) => ['maps', name] as const,
   mapSessions: ['mapping', 'sessions'] as const,
   mapSession: (id: string) => ['mapping', 'sessions', id] as const,
+  recordings: ['recordings'] as const,
+  recordedRun: (run: string) => ['recordings', run] as const,
+  recordedEpisode: (run: string, episode: number) => ['recordings', run, episode] as const,
   runs: ['runs'] as const,
   run: (id: string) => ['runs', id] as const,
   jobs: ['jobs'] as const,
@@ -146,6 +149,34 @@ export function useMapSession(id: string) {
   });
 }
 
+// Refetched now and then, so what a recipe records shows up.
+export const useRecordings = () =>
+  createQuery({
+    queryKey: keys.recordings,
+    queryFn: api.recordings,
+    refetchInterval: 10_000,
+    staleTime: 5000,
+  });
+
+export const useRecordedRun = (run: string) =>
+  createQuery({
+    queryKey: keys.recordedRun(run),
+    queryFn: () => api.recordedRun(run),
+    retry: retryUnlessRefused,
+    refetchInterval: 10_000,
+    enabled: !!run,
+  });
+
+export const useRecordedEpisode = (run: string, episode: number) =>
+  createQuery({
+    queryKey: keys.recordedEpisode(run, episode),
+    queryFn: () => api.recordedEpisode(run, episode),
+    retry: retryUnlessRefused,
+    // Poll until the episode has its end.
+    refetchInterval: (q) => (q.state.data && !q.state.data.end ? 5000 : false),
+    enabled: !!run,
+  });
+
 export const useRuns = () =>
   createQuery({ queryKey: keys.runs, queryFn: api.runs, refetchInterval: 3000 });
 
@@ -265,6 +296,33 @@ export function useImportMap() {
   return createMutation({
     mutationFn: (archive: File) => api.mapImport(archive),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.maps }),
+  });
+}
+
+// Deletes a run, or one of its episodes, and answers whether the whole run is
+// gone.
+export function useDeleteRecording() {
+  const qc = useQueryClient();
+  return createMutation({
+    mutationFn: async ({ run, episode }: { run: string; episode?: number }) => {
+      const last = qc.getQueryData<RecordedRunDetail>(keys.recordedRun(run))?.episode_count === 1;
+      await api.recordingDelete(run, episode);
+      return episode === undefined || last;
+    },
+    onSuccess: (whole, { run, episode }) => {
+      qc.removeQueries({
+        queryKey: whole ? keys.recordedRun(run) : keys.recordedEpisode(run, episode!),
+      });
+      return qc.invalidateQueries({ queryKey: keys.recordings, refetchType: 'all' });
+    },
+  });
+}
+
+export function useRepairRecordings() {
+  const qc = useQueryClient();
+  return createMutation({
+    mutationFn: api.recordingsRepair,
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.recordings }),
   });
 }
 

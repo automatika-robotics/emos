@@ -17,6 +17,9 @@
   import MapDetail from '$routes/MapDetail.svelte';
   import MapNew from '$routes/MapNew.svelte';
   import MapSession from '$routes/MapSession.svelte';
+  import Recordings from '$routes/Recordings.svelte';
+  import RecordedRun from '$routes/RecordedRun.svelte';
+  import RecordedEpisode from '$routes/RecordedEpisode.svelte';
   import Plugins from '$routes/Plugins.svelte';
   import Runs from '$routes/Runs.svelte';
   import RunDetail from '$routes/RunDetail.svelte';
@@ -33,6 +36,9 @@
     '/maps/:name': MapDetail,
     '/mapping/new': MapNew,
     '/mapping/:id': MapSession,
+    '/recordings': Recordings,
+    '/recordings/:run': RecordedRun,
+    '/recordings/:run/:episode': RecordedEpisode,
     '/plugins': Plugins,
     '/runs': Runs,
     '/runs/:id': RunDetail,

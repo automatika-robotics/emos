@@ -192,6 +192,27 @@ func TestTopicsTellsASilentTopicFromOneThatWasSentOnce(t *testing.T) {
 	}
 }
 
+func TestTopicsNamesATopicOfTheRecipeThatNoFileHolds(t *testing.T) {
+	dir := t.TempDir()
+	run := filepath.Join(dir, "patrol_20261230_181500")
+	writeMCAP(t, run, "state_0.mcap", stream{"/odom", "nav_msgs/msg/Odometry", every(0.1, 0, 5)})
+	asked := []string{"/odom", "/camera/image_raw"}
+	writeEpisode(t, run, 1, 5, map[string]any{"files": []string{"state_0.mcap"}, "topics": asked})
+	// The file of the second episode is not on disk yet.
+	writeEpisode(t, run, 2, 0, map[string]any{"files": []string{"state_1.mcap"}, "topics": asked})
+
+	topics := topicsOf(t, dir, "patrol_20261230_181500", 1)
+	if len(topics) != 2 || topics["/odom"].Messages != 51 {
+		t.Errorf("topics = %+v, want the two of the recipe, with 51 messages of the odometry", topics)
+	}
+	if camera, known := topics["/camera/image_raw"]; !known || camera.Messages != 0 || camera.Type != "" {
+		t.Errorf("camera = %+v (known %v), want a topic without a type and a message", camera, known)
+	}
+	if open := topicsOf(t, dir, "patrol_20261230_181500", 2); len(open) != 0 {
+		t.Errorf("topics of an episode without a file = %+v, want none", open)
+	}
+}
+
 func TestTopicsLeavesOutAMissingFileAndNamesOneItCannotRead(t *testing.T) {
 	dir := t.TempDir()
 	run := filepath.Join(dir, "pick_20261230_181500")

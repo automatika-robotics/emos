@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -252,7 +252,7 @@ func topicRows(episode *recordings.Episode, topics []recordings.Topic) [][]strin
 	rows := make([][]string, len(topics))
 	for i, topic := range topics {
 		// Name the type without its package, to keep the table narrow.
-		row := []string{topic.Name, path.Base(topic.Type), strconv.Itoa(topic.Messages), "", "", "", "", ""}
+		row := []string{topic.Name, topic.Type[strings.LastIndex(topic.Type, "/")+1:], strconv.Itoa(topic.Messages), "", "", "", "", ""}
 		if topic.Messages == 0 && topic.SentOnce {
 			row[2] = "sent once"
 		}

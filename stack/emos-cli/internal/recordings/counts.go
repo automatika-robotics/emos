@@ -41,7 +41,8 @@ type Topic struct {
 }
 
 // Topics counts the messages of each topic that arrived during the episode,
-// by name. It reads the index at the end of each file and no message.
+// by name. It reads the index at the end of each file and no message. A topic
+// the recipe records that no file holds is there without a message.
 func (e *Episode) Topics() ([]Topic, error) {
 	from, to := e.window()
 	topics := map[string]*Topic{}
@@ -70,6 +71,16 @@ func (e *Episode) Topics() ([]Topic, error) {
 		})
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+
+	// Add the topics of the recipe that no file holds, once a data file is there.
+	onDisk := func(name string) bool { return !slices.Contains(e.Missing, name) }
+	if slices.ContainsFunc(e.Files, onDisk) {
+		for _, name := range e.Asked {
+			if topics[name] == nil {
+				topics[name] = &Topic{Name: name}
+			}
 		}
 	}
 

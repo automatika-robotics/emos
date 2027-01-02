@@ -58,6 +58,9 @@ type Episode struct {
 	Files []string
 	// SentOnce is the file with what was sent once before the episode, like a map.
 	SentOnce string
+	// Asked are the topics the recipe records. Empty for an episode
+	// that did not name them yet.
+	Asked []string
 	// Missing are the files of the episode that are not on disk.
 	Missing []string
 	// Lost are the files the recorder could not keep while it recorded.
@@ -81,6 +84,7 @@ type episodeFile struct {
 	Files     []string        `json:"files"`
 	LostFiles []string        `json:"lost_files"`
 	SentOnce  string          `json:"sent_once"`
+	Topics    []string        `json:"topics"`
 }
 
 // ErrNoSuchRun is returned when the named run is not in the recordings.
@@ -310,6 +314,7 @@ func readEpisode(dir string, number int, sizes map[string]int64) (*Episode, erro
 		Files:    file.Files,
 		Lost:     file.LostFiles,
 		SentOnce: file.SentOnce,
+		Asked:    file.Topics,
 		dir:      dir,
 	}
 	if file.End != nil {

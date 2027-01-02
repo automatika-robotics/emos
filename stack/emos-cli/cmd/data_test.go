@@ -62,12 +62,14 @@ func TestTopicRowsShowWhatEachTopicHolds(t *testing.T) {
 		{Name: "/goal", Type: "geometry_msgs/msg/PoseStamped", Messages: 1, First: start.Add(2 * time.Second), Last: start.Add(2 * time.Second)},
 		{Name: "/map", Type: "nav_msgs/msg/OccupancyGrid", SentOnce: true},
 		{Name: "/scan", Type: "sensor_msgs/msg/LaserScan"},
+		{Name: "/camera/image_raw"},
 	}
 	want := [][]string{
 		{"/joint_states", "JointState", "952", "100.0/s", "1001", "500 ms", "+0.02 s", "-0.01 s"},
 		{"/goal", "PoseStamped", "1", "", "", "", "+2.00 s", "-8.00 s"},
 		{"/map", "OccupancyGrid", "sent once", "", "", "", "", ""},
 		{"/scan", "LaserScan", "0", "", "", "", "", ""},
+		{"/camera/image_raw", "", "0", "", "", "", "", ""},
 	}
 	if rows := topicRows(saved, topics); !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows = %q\nwant   %q", rows, want)
